@@ -3,7 +3,7 @@
 ![SDD-GL Portada](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.4-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.5-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -401,12 +401,12 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 | `sdd new "historia"` | crea un contrato (`--type FEAT\|FIX`, `--gate EXPRESS\|STRICT`) |
 | `sdd validate <ID>` | checklist de Gate + contradicciones BR↔AC + atomicidad (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | qué hacer ahora, respetando `depends_on` |
-| `sdd loop <ID>` | reclama el próximo ítem y entrega su contexto al agente (`--pass`/`--fail`/`--blocked` para reportar) |
+| `sdd loop <ID>` | reclama el próximo ítem y entrega su contexto al agente (`--pass`/`--fail`/`--blocked` para reportar); `--pass` exige `--evidence` con la salida real, y `--blocked` sin `--item` bloquea el ítem en curso |
 | `sdd graph` | orden de ejecución según `depends_on`, ciclos y dependencias inexistentes |
-| `sdd approve <ID> --yes` | HO-Gate desde la terminal: registra aprobador, fecha y hash del spec |
+| `sdd approve <ID> --yes` | HO-Gate desde la terminal: registra aprobador, fecha y hash del spec; si la spec cambia después, el Loop se niega a correr y devuelve el contrato al Gate |
 | `sdd split <ID>` | propone el corte de un contrato sobredimensionado (`--write` crea los borradores) |
 | `sdd reconcile <ID>` | reabre solo los ítems cuyo criterio cambió en el spec |
-| `sdd review` | heatmap de cobertura por contrato: qué BR/AC tienen test y cuáles quedan huérfanos |
+| `sdd review` | heatmap de cobertura por contrato: qué BR/AC tienen test y cuáles quedan huérfanos (mismo corpus y regla que `sdd_audit_traceability` por MCP; lee `test_dirs` y `source_dirs` de `.sdd/config.json`) |
 | `sdd sync` | verifica que cada agente exista en todos los adaptadores de plataforma |
 | `sdd report <ID>` | informe de ejecución: mapa, eventos de corrida, métricas y veredicto |
 
@@ -782,6 +782,8 @@ Ciclo 3: AC-001 ✅, AC-002 ✅, AC-003 ✅ → Estado final: RESOLVED
 
 ### Limitaciones Conocidas
 * **Los borradores del split necesitan una persona**: `sdd split --write` crea los stubs con los criterios asignados, pero la User Story y el Main Flow de cada parte se escriben a mano antes de aprobar.
+* **La evidencia se verifica por presencia, no por veracidad**: un PASS sin evidencia se rechaza, pero el núcleo no puede comprobar que la evidencia sea la salida real del test nombrado.
+* **Los reintentos son protocolo, no código**: el límite de 3 intentos y el reintento guiado del reviewer están definidos en `protocol/loop.md`; el núcleo no cuenta intentos.
 * **La reconciliación es textual**: el hash cubre el texto normalizado del criterio, así que reformular una regla sin cambiar su significado también reabre el ítem.
 
 ---

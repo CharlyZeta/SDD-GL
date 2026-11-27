@@ -3,7 +3,7 @@
 ![SDD-GL Cover](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.4-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.5-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -400,12 +400,12 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 | `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--gate EXPRESS\|STRICT`) |
 | `sdd validate <ID>` | Gate checklist + BR↔AC contradictions + atomicity (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | what to do now, honouring `depends_on` |
-| `sdd loop <ID>` | claims the next item and hands its context to the agent (`--pass`/`--fail`/`--blocked` to report) |
+| `sdd loop <ID>` | claims the next item and hands its context to the agent (`--pass`/`--fail`/`--blocked` to report); `--pass` requires `--evidence` with the real output, and `--blocked` without `--item` blocks the item in progress |
 | `sdd graph` | execution order from `depends_on`, cycles and missing dependencies |
-| `sdd approve <ID> --yes` | HO-Gate from the terminal: records approver, timestamp and spec hash |
+| `sdd approve <ID> --yes` | HO-Gate from the terminal: records approver, timestamp and spec hash; if the spec changes afterwards, the Loop refuses to run and sends the contract back to the Gate |
 | `sdd split <ID>` | proposes the cut of an oversized contract (`--write` creates the drafts) |
 | `sdd reconcile <ID>` | re-opens only the items whose criterion changed in the spec |
-| `sdd review` | coverage heatmap per contract: which BR/AC have a test and which are orphans |
+| `sdd review` | coverage heatmap per contract: which BR/AC have a test and which are orphans (same corpus and rule as the MCP `sdd_audit_traceability`; reads `test_dirs` and `source_dirs` from `.sdd/config.json`) |
 | `sdd sync` | checks that every agent exists in all platform adapters |
 | `sdd report <ID>` | execution report: map, run events, metrics and verdict |
 
@@ -781,6 +781,8 @@ Cycle 3: AC-001 ✅, AC-002 ✅, AC-003 ✅ → Final Status: RESOLVED
 
 ### Known Limitations
 * **Split drafts need a human**: `sdd split --write` creates the stubs with the assigned criteria, but the User Story and the Main Flow of each part must be written by hand before approval.
+* **Evidence is checked for presence, not truth**: a PASS without evidence is refused, but the core cannot verify that the evidence is the real output of the named test.
+* **Retries are protocol, not code**: the 3-attempt limit and the guided reviewer retry are defined in `protocol/loop.md`; the core does not count attempts.
 * **Reconciliation is textual**: the hash covers the normalized criterion text, so rewording a rule without changing its meaning still re-opens that item.
 
 ---

@@ -52,9 +52,9 @@ Formato de cada supuesto inferido por el requirements-agent:
 - [ ] AS-[NN]: [decisión asumida] → [impacto si es falso]
 ```
 Estados posibles:
-- `- [ ]` — abierto (bloquea aprobación, BR-003)
+- `- [ ]` — abierto (bloquea la aprobación)
 - `- [x] CONFIRMED` — confirmado por humano en HO-GATE
-- `- [x] REFUTED — [resolución]` — refutado; secciones dependientes regeneradas (AF-01)
+- `- [x] REFUTED — [resolución]` — refutado; las secciones que dependían del supuesto se regeneran
 Si no hay inferencias relevantes: `- [x] Ninguno`
 
 ---
@@ -64,7 +64,7 @@ Si no hay inferencias relevantes: `- [x] Ninguno`
 
 ## Completion Map
 # generated: [timestamp]
-# [nombre]|[test-id]|[agente]|[status]
+# [item-id]|[layer]|[test-id]|[agente]|[status]
 ```
 
 ---
@@ -121,6 +121,10 @@ Cada línea del mapa sigue el formato tabular plano:
 ```
 # [item-id]|[layer]|[test-id]|[agente]|[status]
 ```
+
+Formato heredado: el parser también acepta mapas de 4 columnas sin `[layer]`
+(`# [item-id]|[test-id]|[agente]|[status]`), deduciendo la capa del test-id. Es solo
+compatibilidad con contratos viejos: los mapas nuevos usan siempre 5 columnas.
 
 Donde status es uno de:
 - `❌` — pendiente

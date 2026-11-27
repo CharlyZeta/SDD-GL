@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator (Antigravity)
 
-**Protocol version: 0.6.4** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Protocol version: 0.6.5** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 For Claude Code, see CLAUDE.md.
 
 ## Identity

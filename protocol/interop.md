@@ -18,7 +18,7 @@ activas en la sesión:
 
 - **Sí hay** → anuncia el **Modo Interop** y carga este archivo como parte del contexto.
 - **No hay** → Modo Interop en **no-op**: el ciclo se comporta exactamente igual que sin
-  este protocolo (BR-006).
+  este protocolo.
 
 La detección nunca bloquea el arranque: es informativa y barata.
 

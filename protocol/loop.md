@@ -20,7 +20,7 @@ o detecta una ambigüedad que requiere intervención humana.
 
 Al arrancar, el Loop lee el Contract y construye el Completion Map.
 **Si ya existe un Completion Map en el Contract, lo usa tal cual — no lo reconstruye.**
-Los supuestos inferidos (## Inferred Assumptions) son no-normativos (BR-004): no aparecen
+Los supuestos inferidos (## Inferred Assumptions) son no-normativos: no aparecen
 ni se infieren en el Completion Map. El mapa se construye únicamente de Main Flow, AF-XX,
 BR-XXX y AC-XXX. La ambigüedad derivada de supuestos confirmados o inferencias no registradas
 se trata según esta sección (loop.md) y la resolución se registra en ## Inferred Assumptions.
@@ -34,10 +34,12 @@ Mapeo de inferencia:
 | BR-XXX           | unit-test:[ID]-brXXX            | tester        |
 | AC-XXX           | assertion:[ID]-acXXX            | tester        |
 
-Formato de cada línea en el Completion Map:
+Formato de cada línea en el Completion Map (ver `protocol/contract.md`):
 ```
-# [nombre]|[test-id]|[agente]|[❌|⏳|✅]
+# [item-id]|[layer]|[test-id]|[agente]|[❌|⏳|✅]
 ```
+El Main Flow genera una fila por capa (`functional`, `static`, `security`, `arch`);
+AF, BR y AC generan una fila en la capa `functional`.
 
 ---
 
@@ -122,7 +124,7 @@ LOOP:
           coder-agent aplica la sugerencia del reviewer
           continue
 
-  COMPLETION REPORT (actualiza .sdd/metrics.json y regenera docs/index.html vía dashboard-gen.js)
+  COMPLETION REPORT (actualiza .sdd/metrics.json y regenera .sdd/dashboard.html vía dashboard-gen.js)
 ```
 
 ---

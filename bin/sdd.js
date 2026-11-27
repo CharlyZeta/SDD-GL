@@ -32,7 +32,15 @@ const ROOT = rootFlag ? path.resolve(rootFlag) : process.cwd();
 
 process.env.SDD_PROJECT_ROOT = ROOT;
 
-const { handleToolCall, TOOLS, isContractText, looksLikeContract } = require('../mcp/server.js');
+const {
+  handleToolCall,
+  TOOLS,
+  isContractText,
+  looksLikeContract,
+  readContractText,
+  writeContractText,
+  computeTraceability
+} = require('../mcp/server.js');
 
 // CLI usage is real usage of the methodology: it is counted and attributed to the
 // contract type it serves (feature/fix) when a contract is involved.
@@ -114,7 +122,7 @@ function readContract(contractId) {
 
   if (!candidate) return null;
   const fullPath = path.join(contractsDir, candidate);
-  return { file: candidate, path: fullPath, text: fs.readFileSync(fullPath, 'utf8') };
+  return { file: candidate, path: fullPath, text: readContractText(fullPath) };
 }
 
 function parseMap(text) {
@@ -647,7 +655,7 @@ function commandDoctor() {
 
   if (fs.existsSync(contractsDir)) {
     for (const name of fs.readdirSync(contractsDir).filter(entry => entry.toLowerCase().endsWith('.md'))) {
-      const text = fs.readFileSync(path.join(contractsDir, name), 'utf8');
+      const text = readContractText(path.join(contractsDir, name));
 
       // `contracts/` may also hold a README or notes: only files with a contract
       // header are counted, and only a broken contract header is a failure.
@@ -749,17 +757,10 @@ function commandApprove() {
     fail('la aprobación requiere confirmación explícita: agregá --yes');
   }
 
-  const crypto = require('node:crypto');
-
-  // Hash only the spec body: approval lines and mode/status headers are excluded,
-  // so re-approving the same content produces the same fingerprint.
-  const canonical = source.text
-    .split(/\r?\n/)
-    .filter(line => !/^#\s*(Status|Mode|Approved-By|Approved-At|Approved-Hash):/.test(line))
-    .join('\n')
-    .trim();
-
-  const hash = crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
+  // The same fingerprint the Loop checks before every step (FIX-0004 BR-001):
+  // spec only, so re-approving the same content produces the same value.
+  const { computeSpecFingerprint, APPROVAL_HASH_FORMAT } = require('../mcp/server.js');
+  const hash = computeSpecFingerprint(source.text);
   const approvedBy = (() => {
     try {
       const { execSync } = require('node:child_process');
@@ -780,12 +781,20 @@ function commandApprove() {
   let text = source.text
     .replace(/^#\s*Status:\s*DRAFT\s*$/m, '# Status: APPROVED')
     .replace(/^#\s*Mode:\s*GATE\s*$/m, '# Mode: LOOP')
-    .replace(/^#\s*Approved-(By|At|Hash):.*$\r?\n?/gm, '');
+    .replace(/^#\s*Approved-(By|At|Hash|Hash-Format):.*$\r?\n?/gm, '');
 
-  const header = `# Approved-By: ${approvedBy}\n# Approved-At: ${new Date().toISOString()}\n# Approved-Hash: ${hash}`;
-  text = text.replace(/^(#\s*Gate-Mode:.*)$/m, `$1\n${header}`);
+  const header = [
+    `# Approved-By: ${approvedBy}`,
+    `# Approved-At: ${new Date().toISOString()}`,
+    `# Approved-Hash: ${hash}`,
+    `# Approved-Hash-Format: ${APPROVAL_HASH_FORMAT}`
+  ].join('\n');
+  // Anchor after Gate-Mode, or after Mode when the contract has no Gate-Mode line,
+  // so the approval is never silently dropped.
+  const anchor = /^#\s*Gate-Mode:.*$/m.test(text) ? /^(#\s*Gate-Mode:.*)$/m : /^(#\s*Mode:.*)$/m;
+  text = text.replace(anchor, `$1\n${header}`);
 
-  fs.writeFileSync(source.path, text, 'utf8');
+  writeContractText(source.path, text);
 
   if (wantsJson) {
     console.log(JSON.stringify({ contract_id: contractId, approved: true, approved_by: approvedBy, hash }, null, 2));
@@ -976,6 +985,7 @@ function commandLoop() {
     const result = callTool('sdd_log_ambiguity', {
       contract_id: contractId,
       item_id: flagValue('--item') || 'auto',
+      layer: flagValue('--layer') || undefined,
       reason: blockedReason
     }, 'loop', contractId);
 
@@ -984,17 +994,23 @@ function commandLoop() {
       console.log(JSON.stringify(result, null, 2));
       return 0;
     }
-    console.log(`Ambiguedad registrada en ${contractId}. El contrato volvio a DRAFT/GATE.`);
+    const where = result.layer ? `${result.item_id} (${result.layer})` : result.item_id;
+    console.log(`Ambiguedad registrada en ${contractId} para ${where}. El contrato volvio a DRAFT/GATE.`);
     console.log(`   motivo: ${blockedReason}`);
     return 0;
   }
 
   if (wantsPass || wantsFail) {
+    // FEAT-0037: a PASS without evidence is a usage error and never reaches the core.
+    if (wantsPass && !evidence.trim()) {
+      fail('--pass requiere --evidence con la salida real (test, comando o inspección)');
+    }
+
     const result = callTool('sdd_step_loop', {
       contract_id: contractId,
       item_id: flagValue('--item') || 'auto',
       result: wantsPass ? 'PASS' : 'FAIL',
-      evidence: evidence || '(sin evidencia)',
+      evidence,
       layer: flagValue('--layer') || undefined
     }, 'loop', contractId);
 
@@ -1193,13 +1209,12 @@ function buildSplitPlan(contractId) {
 }
 
 function nextIds(type, count) {
-  const { computeNextContractId } = require('../mcp/server.js');
-  const contractsDir = path.join(ROOT, 'contracts');
-  const files = fs.existsSync(contractsDir) ? fs.readdirSync(contractsDir) : [];
+  const { computeNextContractId, collectUsedContractIds } = require('../mcp/server.js');
+  const used = collectUsedContractIds(path.join(ROOT, 'contracts'));
 
   const ids = [];
   for (let index = 0; index < count; index += 1) {
-    ids.push(computeNextContractId([...files, ...ids.map(item => `${item}.md`)], type));
+    ids.push(computeNextContractId([...used, ...ids], type));
   }
   return ids;
 }
@@ -1306,7 +1321,7 @@ ${part.entity ? `- ${part.entity}` : '- [entidad]'}
   const parentText = parent.text.includes('\n## Splits')
     ? parent.text.replace(/\n## Splits[\s\S]*$/, splitSection)
     : `${parent.text.trimEnd()}\n${splitSection}`;
-  fs.writeFileSync(parent.path, parentText, 'utf8');
+  writeContractText(parent.path, parentText);
 
   if (!wantsJson) console.log(`\nBorradores creados: ${ids.join(', ')}`);
   return 0;
@@ -1342,55 +1357,6 @@ function commandReconcile() {
 // Review: coverage heatmap across contracts
 // ---------------------------------------------------------------------------
 
-const TEST_EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.java', '.py'];
-
-function configuredTestDirs() {
-  const configPath = path.join(ROOT, '.sdd', 'config.json');
-  if (fs.existsSync(configPath)) {
-    try {
-      const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      if (Array.isArray(config.test_dirs) && config.test_dirs.length > 0) return config.test_dirs;
-    } catch (error) {
-      // Invalid config: fall back to the defaults.
-    }
-  }
-  return ['test-sandbox', 'tests', 'test'];
-}
-
-function collectTestCorpus() {
-  const files = [];
-
-  const walk = dir => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch (error) {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (TEST_EXTENSIONS.some(extension => entry.name.endsWith(extension))) {
-        const text = fs.readFileSync(full, 'utf8');
-        const titles = [];
-        for (const match of text.matchAll(/\b(?:test|it|describe)\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
-          titles.push(match[1]);
-        }
-        files.push({ file: path.relative(ROOT, full), text, titles });
-      }
-    }
-  };
-
-  for (const dir of configuredTestDirs()) {
-    const full = path.join(ROOT, dir);
-    if (fs.existsSync(full)) walk(full);
-  }
-
-  return files;
-}
-
 function coverageBar(ratio, width = 14) {
   const filled = Math.round(ratio * width);
   return '█'.repeat(filled) + '░'.repeat(width - filled);
@@ -1400,64 +1366,17 @@ function commandReview() {
   const contractsDir = path.join(ROOT, 'contracts');
   if (!fs.existsSync(contractsDir)) fail(`no existe ${contractsDir}`);
 
-  const corpus = collectTestCorpus();
-  const rows = [];
-
-  for (const file of fs.readdirSync(contractsDir).filter(name => name.toLowerCase().endsWith('.md'))) {
-    const text = fs.readFileSync(path.join(contractsDir, file), 'utf8');
-    if (!isContractText(text)) continue;
-    const id = (text.match(/^#\s*ID:\s*(\S+)\s*$/m) || [])[1] || file.replace(/\.md$/, '');
-    const status = (text.match(/^#\s*Status:\s*(\w+)\s*$/m) || [])[1] || 'UNKNOWN';
-    const criteria = readCriteria(text);
-
-    const items = [
-      ...criteria.businessRules.map(item => ({ kind: 'BR', id: item.id })),
-      ...criteria.acceptanceCriteria.map(item => ({ kind: 'AC', id: item.id }))
-    ];
-    if (items.length === 0) continue;
-
-    // A test only counts for this contract when the file names the contract, so
-    // two contracts sharing `BR-001` do not absorb each other's coverage.
-    const scoped = corpus.filter(entry => new RegExp(`\\b${id}\\b`).test(entry.text));
-    const scopedTitles = scoped.flatMap(entry => entry.titles).join('\n');
-
-    const covered = items.filter(item =>
-      scoped.length > 0 && new RegExp(`\\b${item.id}\\b`).test(scopedTitles)
-    );
-    const orphans = items.filter(item => !covered.includes(item));
-
-    rows.push({
-      id,
-      status,
-      scoped: scoped.length > 0,
-      scopedFiles: scoped.length,
-      total: items.length,
-      covered: covered.length,
-      brTotal: criteria.businessRules.length,
-      brCovered: covered.filter(item => item.kind === 'BR').length,
-      acTotal: criteria.acceptanceCriteria.length,
-      acCovered: covered.filter(item => item.kind === 'AC').length,
-      orphans: orphans.map(item => item.id)
-    });
-  }
-
-  rows.sort((a, b) => (a.covered / a.total) - (b.covered / b.total) || a.id.localeCompare(b.id));
-
-  const totalCriteria = rows.reduce((sum, row) => sum + row.total, 0);
-  const totalCovered = rows.reduce((sum, row) => sum + row.covered, 0);
-  const orphanCriteria = rows.flatMap(row => row.orphans.map(orphan => `${row.id}:${orphan}`));
+  // FIX-0005: the same corpus and coverage rule the MCP audit uses.
+  const trace = computeTraceability(ROOT);
+  const rows = trace.rows;
+  const totalCriteria = trace.summary.criteria;
+  const totalCovered = trace.summary.covered;
+  const orphanCriteria = trace.orphanSpecs;
 
   const payload = {
     root: ROOT,
-    corpus: { dirs: configuredTestDirs(), files: corpus.length },
-    summary: {
-      contracts: rows.length,
-      criteria: totalCriteria,
-      covered: totalCovered,
-      orphans: totalCriteria - totalCovered,
-      coverage: totalCriteria > 0 ? Math.round((totalCovered / totalCriteria) * 1000) / 10 : 0,
-      unscoped: rows.filter(row => !row.scoped).length
-    },
+    corpus: { dirs: trace.testDirs, files: trace.corpusFiles },
+    summary: trace.summary,
     contracts: rows,
     orphan_specs: orphanCriteria
   };
@@ -1470,7 +1389,7 @@ function commandReview() {
       return 0;
     }
 
-    console.log(`Cobertura por contrato · corpus: ${corpus.length} archivo(s) en ${configuredTestDirs().join(', ')}\n`);
+    console.log(`Cobertura por contrato · corpus: ${trace.corpusFiles} archivo(s) en ${trace.testDirs.join(', ')}\n`);
     for (const row of rows) {
       const ratio = row.covered / row.total;
       const percent = String(Math.round(ratio * 100)).padStart(3);

@@ -45,16 +45,46 @@ function stateDirExists() {
 // Only files matching "<TYPE>-<number>.md" are parsed. Numbers >= 9000 are excluded
 // (reserved range for validation/sandbox contracts, e.g. FEAT-9999).
 // Next ID = max(correlational numbers) + 1, or the first ID when none exist (BR-001).
-function computeNextContractId(files, type) {
-  const pattern = new RegExp(`^${type}-(\\d+)\\.md$`);
-  const numbers = files
-    .map(file => {
-      const match = file.match(pattern);
-      return match ? parseInt(match[1], 10) : null;
-    })
-    .filter(n => n !== null && n < 9000);
+// `names` mixes file names (any position: `02-FIX-0002-slug.md`) and header IDs.
+// IDs >= 9000 are reserved for examples and never count (FIX-0009 BR-002).
+function computeNextContractId(names, type) {
+  const pattern = new RegExp(`(?:^|[^A-Za-z])${type}-(\\d+)(?![\\d])`, 'g');
+  const numbers = [];
+  for (const name of names) {
+    for (const match of String(name).matchAll(pattern)) {
+      const n = parseInt(match[1], 10);
+      if (n < 9000) numbers.push(n);
+    }
+  }
   const next = (numbers.length > 0 ? Math.max(...numbers) : 0) + 1;
   return `${type}-${String(next).padStart(4, '0')}`;
+}
+
+// Every ID already in use under contracts/ (subfolders included, so discarded
+// contracts are never reissued): file names plus `# ID:` headers (FIX-0009 BR-001).
+function collectUsedContractIds(dir) {
+  const names = [];
+  const walk = current => {
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch (error) {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.name.toLowerCase().endsWith('.md')) {
+        names.push(entry.name);
+        const head = fs.readFileSync(full, 'utf8').slice(0, 600);
+        const id = head.match(/^#\s*ID:\s*(\S+)/m);
+        if (id) names.push(id[1]);
+      }
+    }
+  };
+  walk(dir);
+  return names;
 }
 
 // ---------------------------------------------------------------------------
@@ -333,6 +363,65 @@ function isContractText(text) {
   return /^#\s*ID:/m.test(text) && /^#\s*Status:/m.test(text);
 }
 
+// Contracts are parsed as LF and written back with the line ending the file
+// already had, so a CRLF contract (Windows editor, core.autocrlf) stays CRLF and
+// every regex in the core can assume `\n` (FIX-0003).
+function readContractText(file) {
+  return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function contractEol(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('\r\n') ? '\r\n' : '\n';
+  } catch (error) {
+    return '\n';
+  }
+}
+
+function writeContractText(file, text, eol = contractEol(file)) {
+  const lf = String(text).replace(/\r\n/g, '\n');
+  fs.writeFileSync(file, eol === '\r\n' ? lf.replace(/\n/g, '\r\n') : lf, 'utf8');
+}
+
+// Status and Mode come only from their header lines, never from the body: a
+// contract whose prose mentions "Status: APPROVED" is still a draft (FIX-0008).
+function readHeaderField(text, field) {
+  const match = String(text || '').match(new RegExp(`^#\\s*${field}:\\s*(\\S+)\\s*$`, 'm'));
+  return match ? match[1].toUpperCase() : null;
+}
+
+function isLoopEnabled(text) {
+  return readHeaderField(text, 'Status') === 'APPROVED' && readHeaderField(text, 'Mode') === 'LOOP';
+}
+
+// Spec fingerprint recorded by `sdd approve` and checked by the Loop (FIX-0004).
+// It covers the spec only: the Status/Mode/Approved-* header lines and the two
+// sections the Loop itself writes (Ambiguity Log, Completion Map) are excluded,
+// so running the Loop never changes it, and CRLF/LF give the same value.
+const APPROVAL_HASH_FORMAT = '2';
+const APPROVAL_HEADER = /^#\s*(Status|Mode|Approved-By|Approved-At|Approved-Hash|Approved-Hash-Format):/;
+
+function computeSpecFingerprint(text) {
+  const kept = [];
+  let skipping = false;
+  for (const line of String(text).replace(/\r\n/g, '\n').split('\n')) {
+    if (/^##\s/.test(line)) {
+      skipping = /^##\s+(Ambiguity Log|Registro de Ambig[uü]edades|Completion Map|Mapa de Completitud)\s*$/i.test(line);
+    }
+    if (skipping || APPROVAL_HEADER.test(line)) continue;
+    kept.push(line);
+  }
+  return crypto.createHash('sha256').update(kept.join('\n').trim()).digest('hex').slice(0, 12);
+}
+
+function approvalDrift(text) {
+  const format = (String(text).match(/^#\s*Approved-Hash-Format:\s*(\S+)\s*$/m) || [])[1];
+  const approved = (String(text).match(/^#\s*Approved-Hash:\s*([0-9a-f]+)\s*$/m) || [])[1];
+  if (format !== APPROVAL_HASH_FORMAT || !approved) return { checked: false, drifted: false };
+  const current = computeSpecFingerprint(text);
+  return { checked: true, drifted: current !== approved, approved, current };
+}
+
 // Files that *look* like contracts but cannot be read as one are real errors.
 function looksLikeContract(text) {
   return /^#\s*CONTRACT:/m.test(text);
@@ -541,7 +630,7 @@ function reconcileContract(contractId) {
   const filepath = resolveContractFile(contractId);
   if (!filepath) return { error: `Contract ${contractId} not found.` };
 
-  const text = fs.readFileSync(filepath, 'utf8');
+  const text = readContractText(filepath);
   const map = parseCompletionMap(text);
   const current = computeCriteriaHashes(text);
 
@@ -598,7 +687,7 @@ function reconcileContract(contractId) {
       ...additions.flatMap(addition => addition.rows)
     ];
     const rebuilt = `## Completion Map\n${lines.join('\n')}`;
-    fs.writeFileSync(filepath, text.replace(map.match[0], rebuilt), 'utf8');
+    writeContractText(filepath, text.replace(map.match[0], rebuilt));
     changes.push(...additions.map(addition => ({ item: addition.item, change: addition.change })));
   }
 
@@ -774,6 +863,150 @@ function validateGateStructure(text, contractId, fileName) {
   }
 
   return { type, isFix, issues };
+}
+
+// ---------------------------------------------------------------------------
+// Traceability (FIX-0005): one corpus and one coverage rule shared by
+// `sdd review` and `sdd_audit_traceability`, read from the project's own
+// configuration instead of this repository's folders.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_TEST_DIRS = ['test-sandbox', 'tests', 'test'];
+const TEST_EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.java', '.py'];
+
+function readProjectConfig(root) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, '.sdd', 'config.json'), 'utf8')) || {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function configuredDirs(config, key, fallback) {
+  return Array.isArray(config[key]) && config[key].length > 0 ? config[key] : fallback;
+}
+
+function walkFiles(root, dirs, visit) {
+  const walk = dir => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (TEST_EXTENSIONS.some(extension => entry.name.endsWith(extension))) visit(full);
+    }
+  };
+  for (const dir of dirs) {
+    const full = path.join(root, dir);
+    if (fs.existsSync(full)) walk(full);
+  }
+}
+
+function collectTestCorpus(root, testDirs) {
+  const files = [];
+  walkFiles(root, testDirs, full => {
+    const text = fs.readFileSync(full, 'utf8');
+    const titles = [];
+    for (const match of text.matchAll(/\b(?:test|it|describe)\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
+      titles.push(match[1]);
+    }
+    files.push({ file: path.relative(root, full), text, titles });
+  });
+  return files;
+}
+
+// Criteria declared as list items (`- BR-001: …`), not every mention of an ID.
+function declaredCriteria(text, sectionKey, prefix) {
+  return extractSection(text, sectionKey)
+    .split('\n')
+    .map(line => (line.match(new RegExp(`^\\s*-\\s*(${prefix}-\\d+):`)) || [])[1])
+    .filter(Boolean);
+}
+
+function computeTraceability(root) {
+  const config = readProjectConfig(root);
+  const testDirs = configuredDirs(config, 'test_dirs', DEFAULT_TEST_DIRS);
+  const corpus = collectTestCorpus(root, testDirs);
+  const contractsDir = path.join(root, 'contracts');
+  const rows = [];
+  let contractsInspected = 0;
+  let entitiesText = '';
+
+  const files = fs.existsSync(contractsDir)
+    ? fs.readdirSync(contractsDir).filter(name => name.toLowerCase().endsWith('.md'))
+    : [];
+
+  for (const file of files) {
+    const text = readContractText(path.join(contractsDir, file));
+    if (!isContractText(text)) continue;
+    contractsInspected += 1;
+    entitiesText += `\n${extractSection(text, 'entities')}`;
+
+    const id = readHeaderField(text, 'ID') || file.replace(/\.md$/, '');
+    const items = [
+      ...declaredCriteria(text, 'businessRules', 'BR').map(itemId => ({ kind: 'BR', id: itemId })),
+      ...declaredCriteria(text, 'acceptanceCriteria', 'AC').map(itemId => ({ kind: 'AC', id: itemId }))
+    ];
+    if (items.length === 0) continue;
+
+    // A test only counts for this contract when its file names the contract, so
+    // two contracts sharing `BR-001` do not absorb each other's coverage.
+    const scoped = corpus.filter(entry => new RegExp(`\\b${escapeRegExp(id)}\\b`).test(entry.text));
+    const scopedTitles = scoped.flatMap(entry => entry.titles).join('\n');
+    const covered = items.filter(item => scoped.length > 0 && new RegExp(`\\b${item.id}\\b`).test(scopedTitles));
+
+    rows.push({
+      id,
+      status: readHeaderField(text, 'Status') || 'UNKNOWN',
+      scoped: scoped.length > 0,
+      scopedFiles: scoped.length,
+      total: items.length,
+      covered: covered.length,
+      brTotal: items.filter(item => item.kind === 'BR').length,
+      brCovered: covered.filter(item => item.kind === 'BR').length,
+      acTotal: items.filter(item => item.kind === 'AC').length,
+      acCovered: covered.filter(item => item.kind === 'AC').length,
+      orphans: items.filter(item => !covered.includes(item)).map(item => item.id)
+    });
+  }
+
+  rows.sort((a, b) => (a.covered / a.total) - (b.covered / b.total) || a.id.localeCompare(b.id));
+
+  const criteria = rows.reduce((sum, row) => sum + row.total, 0);
+  const coveredCount = rows.reduce((sum, row) => sum + row.covered, 0);
+
+  // Domain files no contract declares in "Entities Affected"; only meaningful
+  // when the project says where its source lives (FIX-0005 BR-003).
+  const sourceDirsConfigured = Array.isArray(config.source_dirs) && config.source_dirs.length > 0;
+  const untrackedDomainFiles = [];
+  if (sourceDirsConfigured) {
+    walkFiles(root, config.source_dirs, full => {
+      if (!entitiesText.includes(path.basename(full))) untrackedDomainFiles.push(path.relative(root, full));
+    });
+  }
+
+  return {
+    testDirs,
+    corpusFiles: corpus.length,
+    contractsInspected,
+    rows,
+    summary: {
+      contracts: rows.length,
+      criteria,
+      covered: coveredCount,
+      orphans: criteria - coveredCount,
+      coverage: criteria > 0 ? Math.round((coveredCount / criteria) * 1000) / 10 : 0,
+      unscoped: rows.filter(row => !row.scoped).length
+    },
+    orphanSpecs: rows.flatMap(row => row.orphans.map(orphan => `${row.id}:${orphan}`)),
+    sourceDirsConfigured,
+    untrackedDomainFiles
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -962,7 +1195,7 @@ const TOOLS = [
           enum: ['PASS', 'FAIL', 'BLOCKED', 'NOT_WRITABLE'],
           description: 'Outcome the agent obtained for this item. When omitted, the item is claimed (⏳) and its context returned.'
         },
-        evidence: { type: 'string', description: 'Test/runner output backing the reported result' },
+        evidence: { type: 'string', description: 'Test/runner output backing the reported result (required and non-empty for PASS)' },
         verify: {
           type: 'boolean',
           description: 'Legacy explicit path: run the layer verification command instead of claiming the item.'
@@ -978,7 +1211,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         contract_id: { type: 'string', description: 'Contract ID' },
-        item_id: { type: 'string', description: 'Criterion ID that failed' },
+        item_id: { type: 'string', description: 'Criterion ID that failed, or "auto" for the item in progress (⏳)' },
+        layer: { type: 'string', description: 'Optional layer (functional, static, security, arch) when several rows share the item name' },
         reason: { type: 'string', description: 'Precise description of the ambiguity or missing design decision' }
       },
       required: ['contract_id', 'item_id', 'reason']
@@ -1030,8 +1264,7 @@ function dispatchToolCall(name, args) {
     case 'sdd_create_contract': {
       ensureWritableDirs();
       const type = args.type.toUpperCase();
-      const files = fs.readdirSync(CONTRACTS_DIR);
-      const id = computeNextContractId(files, type);
+      const id = computeNextContractId(collectUsedContractIds(CONTRACTS_DIR), type);
       const gateMode = args.gate_mode || (type === 'FIX' ? 'EXPRESS' : 'STRICT');
       const filepath = path.join(CONTRACTS_DIR, `${id}.md`);
 
@@ -1084,7 +1317,7 @@ ${args.intent || '[Inferred from user description]'}
 ## Completion Map
 # (generado por el Loop al transicionar a Mode: LOOP)
 `;
-      fs.writeFileSync(filepath, content, 'utf8');
+      writeContractText(filepath, content);
       return { success: true, contract_id: id, path: filepath, gate_mode: gateMode };
     }
 
@@ -1093,7 +1326,7 @@ ${args.intent || '[Inferred from user description]'}
       if (!filepath) {
         return { error: `Contract ${args.contract_id} not found.` };
       }
-      const text = fs.readFileSync(filepath, 'utf8');
+      const text = readContractText(filepath);
       const isDraft = /^# Status:\s*DRAFT\s*$/m.test(text);
       const { type, isFix, issues } = validateGateStructure(text, args.contract_id, path.basename(filepath));
       const contradictions = detectContradictions(text);
@@ -1120,10 +1353,10 @@ ${args.intent || '[Inferred from user description]'}
       const filepath = resolveContractFile(args.contract_id);
       if (!filepath) return { error: `Contract ${args.contract_id} not found.` };
       ensureWritableDirs();
-      let text = fs.readFileSync(filepath, 'utf8');
+      let text = readContractText(filepath);
 
       // AF-01: Contract must be APPROVED + LOOP
-      if (!text.includes('Status: APPROVED') || !text.includes('Mode: LOOP')) {
+      if (!isLoopEnabled(text)) {
         return {
           contract_id: args.contract_id,
           item_status: 'NOT_WRITABLE',
@@ -1131,11 +1364,25 @@ ${args.intent || '[Inferred from user description]'}
         };
       }
 
+      // FIX-0004: the spec must still be the one the human approved. Contracts
+      // approved by hand or with the previous fingerprint format are not checked.
+      const approval = approvalDrift(text);
+      if (approval.drifted) {
+        const reason = `La spec cambió después de aprobarse (Approved-Hash ${approval.approved}, actual ${approval.current}). Revisar el cambio y volver a aprobar.`;
+        dispatchToolCall('sdd_log_ambiguity', { contract_id: args.contract_id, item_id: 'SPEC', reason });
+        return {
+          contract_id: args.contract_id,
+          item_status: 'NOT_WRITABLE',
+          reason,
+          transitioned_to: 'Status: DRAFT / Mode: GATE'
+        };
+      }
+
       // Reconcile the map with the current spec before claiming: only the items
       // whose own criterion changed go back to ❌.
       const reconciliation = reconcileContract(args.contract_id);
       if (reconciliation && reconciliation.changed) {
-        text = fs.readFileSync(filepath, 'utf8');
+        text = readContractText(filepath);
       }
 
       // Completion Map: reuse it when present, otherwise build and persist it from the
@@ -1162,7 +1409,7 @@ ${args.intent || '[Inferred from user description]'}
           ? text.replace(/##\s+Completion Map\n[\s\S]*$/, `## Completion Map\n${built}\n`)
           : `${text.trimEnd()}\n\n## Completion Map\n${built}\n`;
 
-        fs.writeFileSync(filepath, text, 'utf8');
+        writeContractText(filepath, text);
         mapLines = readMapLines(text);
         // First build: store the baseline hashes so later edits can be reconciled.
         writeContractState(args.contract_id, computeCriteriaHashes(text));
@@ -1275,7 +1522,7 @@ ${args.intent || '[Inferred from user description]'}
       // The server never executes tests on its own in this path.
       if (!args.result && !args.verify) {
         const claimedText = text.replace(targetLine, targetLine.replace(`| ${currentStatus}`, '| ⏳'));
-        if (claimedText !== text) fs.writeFileSync(filepath, claimedText, 'utf8');
+        if (claimedText !== text) writeContractText(filepath, claimedText);
 
         const contractRunsDir = path.join(SDD_RUNS_DIR, args.contract_id);
         if (!fs.existsSync(contractRunsDir)) fs.mkdirSync(contractRunsDir, { recursive: true });
@@ -1337,8 +1584,20 @@ ${args.intent || '[Inferred from user description]'}
       let newStatus;
 
       if (reported) {
+        // FEAT-0037: a reported PASS needs real evidence; nothing is invented and a
+        // refused PASS leaves the contract, the run ledger and the metrics untouched.
+        evidence = args.evidence === undefined || args.evidence === null ? '' : String(args.evidence).trim();
+        if (reported === 'PASS' && !evidence) {
+          return {
+            contract_id: args.contract_id,
+            item_id: itemIdFound,
+            item_status: 'BLOCKED',
+            previous_status: currentStatus,
+            new_status: currentStatus,
+            reason: 'PASS requires evidence: report the real output (test, command or inspection) in evidence.'
+          };
+        }
         itemStatus = reported;
-        evidence = args.evidence ? String(args.evidence) : 'agent-reported (no evidence supplied)';
         newStatus = RESULT_TO_STATUS[itemStatus];
       } else {
         const command = resolveLayerCommand(layer);
@@ -1379,7 +1638,7 @@ ${args.intent || '[Inferred from user description]'}
       let statusChanged = false;
       if (newStatus !== currentStatus) {
         const updatedText = text.replace(targetLine, targetLine.replace(`| ${currentStatus}`, `| ${newStatus}`));
-        fs.writeFileSync(filepath, updatedText, 'utf8');
+        writeContractText(filepath, updatedText);
         statusChanged = true;
       }
 
@@ -1387,10 +1646,10 @@ ${args.intent || '[Inferred from user description]'}
       // step. If it cannot be written, the step is refused and the contract change
       // is rolled back instead of leaving the two records out of sync.
       try {
-        const afterText = fs.readFileSync(filepath, 'utf8');
+        const afterText = readContractText(filepath);
         recordStepOutcome(layer, itemStatus, statusChanged && isContractFullyComplete(afterText));
       } catch (e) {
-        if (statusChanged) fs.writeFileSync(filepath, text, 'utf8');
+        if (statusChanged) writeContractText(filepath, text);
         return {
           contract_id: args.contract_id,
           item_id: itemIdFound,
@@ -1451,28 +1710,30 @@ ${evidence}
       const filepath = resolveContractFile(args.contract_id);
       if (!filepath) return { error: `Contract ${args.contract_id} not found.` };
       ensureWritableDirs();
-      let text = fs.readFileSync(filepath, 'utf8');
+      let text = readContractText(filepath);
 
       // BR-004: mark the item ❌ in the Completion Map before escalating.
-      let itemMarked = false;
-      const mapMatch = text.match(/##\s+Completion Map\n([\s\S]*?)(?=\n##\s|$)/);
-      if (mapMatch) {
-        const lines = mapMatch[1].split('\n');
-        const index = lines.findIndex(line => {
-          const trimmed = line.trim();
-          return trimmed.startsWith(`# ${args.item_id} |`) || trimmed.startsWith(`# ${args.item_id}|`);
-        });
+      // FIX-0006: without an explicit item the blocker applies to the item in
+      // progress (first ⏳); `layer` picks the row among those sharing a name.
+      const map = parseCompletionMap(text);
+      const rows = map ? map.rows : [];
+      const wantedLayer = args.layer ? String(args.layer).trim() : null;
+      const requested = args.item_id && args.item_id !== 'auto' ? String(args.item_id) : null;
 
-        if (index !== -1) {
-          const updatedLine = lines[index].replace(/\|\s*(?:✅|⏳|❌)\s*$/, '| ❌');
-          if (updatedLine !== lines[index]) {
-            lines[index] = updatedLine;
-            text = text.replace(mapMatch[1], lines.join('\n'));
-            itemMarked = true;
-          } else {
-            itemMarked = true; // already ❌
-          }
-        }
+      const target = requested
+        ? rows.find(row => row.name === requested && (!wantedLayer || row.layer === wantedLayer))
+        : rows.find(row => row.status === '⏳' && (!wantedLayer || row.layer === wantedLayer));
+
+      if (!requested && !target) {
+        return { error: 'No item in progress (⏳) to block. Pass the item explicitly (--item NAME [--layer LAYER]).' };
+      }
+
+      const itemId = target ? target.name : requested;
+      let itemMarked = false;
+      if (target) {
+        const updatedLine = target.raw.replace(/\|\s*(?:✅|⏳|❌)\s*$/, '| ❌');
+        text = text.replace(target.raw, updatedLine);
+        itemMarked = true;
       }
 
       // Transition back to DRAFT / GATE (header lines only).
@@ -1481,18 +1742,19 @@ ${evidence}
         .replace(/^# Mode:\s*LOOP\s*$/m, '# Mode: GATE');
 
       // Append the blocker to the Ambiguity Log without destroying existing entries.
-      const entry = `- [ ] ${args.item_id}: ${args.reason}`;
+      const entry = `- [ ] ${itemId}: ${args.reason}`;
       if (/##\s+Ambiguity Log/.test(text)) {
         text = text.replace(/##\s+Ambiguity Log\s*\n/, match => `${match}${entry}\n`);
       } else {
         text = `${text.trimEnd()}\n\n## Ambiguity Log\n${entry}\n`;
       }
 
-      fs.writeFileSync(filepath, text, 'utf8');
+      writeContractText(filepath, text);
 
       return {
         contract_id: args.contract_id,
-        item_id: args.item_id,
+        item_id: itemId,
+        layer: target ? target.layer : null,
         item_marked: itemMarked,
         transitioned_to: 'Status: DRAFT / Mode: GATE',
         ambiguity_logged: args.reason
@@ -1504,7 +1766,7 @@ ${evidence}
       const files = listContractFiles();
 
       const summary = files.map(file => {
-        const content = fs.readFileSync(path.join(CONTRACTS_DIR, file), 'utf8');
+        const content = readContractText(path.join(CONTRACTS_DIR, file));
         const statusMatch = content.match(/^#\s*Status:\s*(DRAFT|APPROVED|RESOLVED)\s*$/m);
         const modeMatch = content.match(/^#\s*Mode:\s*(GATE|LOOP)\s*$/m);
         const idMatch = content.match(/^#\s*ID:\s*(\S+)\s*$/m);
@@ -1543,57 +1805,21 @@ ${evidence}
     }
 
     case 'sdd_audit_traceability': {
-      // BR-005: real coverage. Nothing here is a fixed value.
-      const contractFiles = fs.existsSync(CONTRACTS_DIR)
-        ? listContractFiles()
-        : [];
-
-      const specs = [];
-      let entitiesText = '';
-
-      for (const file of contractFiles) {
-        const content = fs.readFileSync(path.join(CONTRACTS_DIR, file), 'utf8');
-        const contractId = file.replace('.md', '');
-        for (const id of [
-          ...collectSectionIds(content, 'Business Rules', 'BR'),
-          ...collectSectionIds(content, 'Acceptance Criteria', 'AC')
-        ]) {
-          specs.push({ id, contract: contractId });
-        }
-        entitiesText += `\n${extractSection(content, 'Entities Affected')}`;
-      }
-
-      const codeFiles = [];
-      for (const dir of ['mcp', 'test-sandbox']) {
-        const full = path.join(PROJECT_ROOT, dir);
-        if (!fs.existsSync(full)) continue;
-        for (const name of fs.readdirSync(full)) {
-          if (name.endsWith('.js')) codeFiles.push(path.join(dir, name));
-        }
-      }
-
-      const corpus = codeFiles
-        .map(relative => fs.readFileSync(path.join(PROJECT_ROOT, relative), 'utf8'))
-        .join('\n');
-
-      const orphan_specs = specs.filter(spec => !new RegExp(`\\b${spec.id}\\b`).test(corpus));
-      const covered = specs.length - orphan_specs.length;
-      const coverage = specs.length > 0 ? Math.round((covered / specs.length) * 1000) / 10 : 0;
-
-      // Domain files that no contract declares in "Entities Affected".
-      const untracked_domain_files = codeFiles.filter(relative => {
-        const base = path.basename(relative);
-        return !entitiesText.includes(base);
-      });
+      // BR-005: real coverage. Nothing here is a fixed value. FIX-0005: same
+      // corpus and rule as `sdd review`, read from the project's configuration.
+      const trace = computeTraceability(PROJECT_ROOT);
 
       return {
-        total_contracts_inspected: contractFiles.length,
-        total_criteria: specs.length,
-        covered_criteria: covered,
-        specification_coverage_score: coverage,
-        orphan_specs: orphan_specs.map(spec => `${spec.contract}:${spec.id}`),
-        untracked_domain_files,
-        status: orphan_specs.length === 0 ? 'PASSED' : 'GAPS_FOUND'
+        total_contracts_inspected: trace.contractsInspected,
+        total_criteria: trace.summary.criteria,
+        covered_criteria: trace.summary.covered,
+        specification_coverage_score: trace.summary.coverage,
+        orphan_specs: trace.orphanSpecs,
+        test_dirs: trace.testDirs,
+        corpus_files: trace.corpusFiles,
+        source_dirs_configured: trace.sourceDirsConfigured,
+        untracked_domain_files: trace.untrackedDomainFiles,
+        status: trace.orphanSpecs.length === 0 ? 'PASSED' : 'GAPS_FOUND'
       };
     }
 
@@ -1683,7 +1909,21 @@ function main() {
   });
 }
 
-module.exports = { TOOLS, handleToolCall, computeNextContractId, reconcileContract, computeCriteriaHashes, isContractText, looksLikeContract };
+module.exports = {
+  TOOLS,
+  handleToolCall,
+  computeNextContractId,
+  collectUsedContractIds,
+  readContractText,
+  computeSpecFingerprint,
+  computeTraceability,
+  APPROVAL_HASH_FORMAT,
+  writeContractText,
+  reconcileContract,
+  computeCriteriaHashes,
+  isContractText,
+  looksLikeContract
+};
 
 if (require.main === module) {
   main();

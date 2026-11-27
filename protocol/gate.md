@@ -46,18 +46,18 @@ El modo Gate evalúa el perfil de gobernanza especificado en el encabezado `# Ga
 | Business Rules      | Al menos 1 BR-XXX expresado como invariante verificable   |
 | Acceptance Criteria | Al menos 1 AC-XXX en formato GIVEN/WHEN/THEN              |
 | Ambiguity Log       | Sin ítems `- [ ]` sin resolver                            |
-| Inferred Assumptions | Sin ítems `- [ ]`; si no hay inferencias → `- [x] Ninguno` (AF-03; BR-006) |
+| Inferred Assumptions | Sin ítems `- [ ]`; si no hay inferencias → `- [x] Ninguno` |
 | Presupuesto         | ≤7 BR, ≤8 AC, ≤5 AF, ≤9 pasos (`BUDGET_EXCEEDED`)          |
 
 ##### B. Para contratos de Bugfix (ID: FIX-XXXX):
 
 | Sección             | Condición mínima                                          |
 |---------------------|-----------------------------------------------------------|
-| User Story          | `Como / Quiero / Para` (sin lint de objetivo único: AF-02 de FEAT-0025) |
+| User Story          | `Como / Quiero / Para` (sin lint de objetivo único) |
 | Reproduction Steps  | Al menos 3 pasos numerados (admite `## Pasos`)            |
 | Acceptance Criteria | Al menos 1 AC-XXX (por ejemplo, AC-001) en GIVEN/WHEN/THEN |
 | Ambiguity Log       | Sin ítems `- [ ]` sin resolver                            |
-| Inferred Assumptions | Sin ítems `- [ ]`; si no hay inferencias → `- [x] Ninguno` (BR-006) |
+| Inferred Assumptions | Sin ítems `- [ ]`; si no hay inferencias → `- [x] Ninguno` |
 | Presupuesto         | ≤7 BR, ≤8 AC, ≤5 AF, ≤9 pasos (`BUDGET_EXCEEDED`)          |
 
 > Los chequeos de atomicidad (`STORY_*`, `BUDGET_EXCEEDED`) aplican solo a `Status: DRAFT`.
@@ -86,7 +86,7 @@ Detenerse. No presentar como aprobable hasta que el humano resuelva.
 
 Cuando el Contract pasa el checklist correspondiente y la consistencia:
 
-#### Para FEAT-XXXX (incluido FEAT-0014):
+#### Para FEAT-XXXX:
 ```
 ✅ Contract completo y consistente: contracts/[ID].md
 
@@ -106,7 +106,7 @@ Criterios que inferirá el Loop:
   - N assertions (AC-XXX)
   Total: N criterios de completitud
 
-⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (abiertos o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
+⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
 
 ⏸️  HO-GATE: cambia Status: APPROVED y Mode: LOOP para iniciar el Loop.
 ```
@@ -127,7 +127,7 @@ Criterios que inferirá el Loop:
   - N assertions (AC-XXX)
   Total: N criterios de completitud
 
-⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (abiertos o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
+⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
 
 ⏸️  HO-GATE: cambia Status: APPROVED y Mode: LOOP para iniciar el Loop.
 ```
@@ -139,5 +139,5 @@ Criterios que inferirá el Loop:
 - Generar código de implementación
 - Generar tests
 - Resolver contradicciones por cuenta propia
-- Avanzar más de una sección por iteración
+- En el perfil STRICT, avanzar más de una sección por iteración (EXPRESS completa todas en un paso)
 - Cambiar `Status` o `Mode` sin intervención humana

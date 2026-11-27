@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.5] — 2026-11-27
+
+### Fixed — the HO-Gate and the Loop enforce what the protocol promised
+
+- **Drafts could enter the Loop**: `sdd_step_loop` checked `Status: APPROVED` / `Mode: LOOP` as substrings anywhere in the file, so a draft whose prose mentioned them skipped the human Gate. Status and Mode are now read from the header lines only.
+- **Approval fingerprint is enforced**: `sdd approve` recorded `Approved-Hash` but nothing checked it. The Loop now refuses (`NOT_WRITABLE`), logs the drift in the Ambiguity Log and sends the contract back to DRAFT/GATE when the spec changed after approval. The fingerprint excludes the sections the Loop writes (Ambiguity Log, Completion Map) and is marked `Approved-Hash-Format: 2`; contracts approved by hand or with the previous format are not blocked.
+- **CRLF contracts crashed the Loop** (`Cannot read properties of undefined (reading 'split')`). Contracts are parsed as LF and written back with the line ending they had.
+- **`sdd new` reissued existing IDs**: only files named exactly `FIX-NNNN.md` counted, so `02-FIX-0002-slug.md` was invisible. Header IDs and subfolders (`_descartados/`) are now counted; `sdd split` uses the same rule.
+- **MCP audit measured the wrong folders**: `sdd_audit_traceability` scanned only `mcp/` and `test-sandbox/`. It now shares the corpus and rule of `sdd review` (`test_dirs`, scoped by contract ID); `untracked_domain_files` uses the new `source_dirs` key and reports `source_dirs_configured`.
+- **`sdd loop --blocked` without `--item`** logged "auto" and left the item in ⏳. It now blocks the item in progress (or fails with a usage error when there is none) and honours `--layer`.
+- **Protocol contradictions**: one normative 5-column Completion Map (4 columns documented as legacy), the one-section rule scoped to STRICT, "confirmados o refutados", no internal contract IDs in `protocol/`, dashboard target `.sdd/dashboard.html`, and the 4-layer rule scoped to the Main Flow in `CONSTITUTION.md`.
+
+### Changed — a PASS needs evidence
+
+- `sdd loop --pass` without `--evidence` is a usage error, and an MCP `PASS` with empty evidence is refused as `BLOCKED` without touching the contract, the run ledger or the metrics. The invented defaults `(sin evidencia)` and `agent-reported (no evidence supplied)` are gone.
+
+### Tests
+
+- 8 new suites (38 tests): `fix-0003` … `fix-0009`, `feat-0037`. `mcp-core` BR-005 fixture updated to the scoped coverage rule.
+
 ## [0.6.4] — 2026-11-06
 
 ### Added — the orchestrators ship with the package

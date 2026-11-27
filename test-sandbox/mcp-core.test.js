@@ -220,9 +220,11 @@ describe('FEAT-0007 — Business Rules', () => {
 
   test('BR-005: audit_traceability computes real coverage instead of fixed values', () => {
     // A minimal corpus so BR-001 counts as covered while BR-777/AC-888 stay orphan.
+    // Since FIX-0005 the rule is the one of `sdd review`: the test file names the
+    // contract and the criterion appears in a test title.
     const corpusDir = path.join(tempRoot, 'test-sandbox');
     fs.mkdirSync(corpusDir, { recursive: true });
-    fs.writeFileSync(path.join(corpusDir, 'corpus.js'), '// covers BR-001 only\n', 'utf8');
+    fs.writeFileSync(path.join(corpusDir, 'corpus.js'), "// FEAT-9207\ntest('FEAT-9207 BR-001 only', () => {});\n", 'utf8');
 
     writeContract('FEAT-9207', {
       businessRules: ['- BR-001: monto > 0', '- BR-777: invariante sin test'],

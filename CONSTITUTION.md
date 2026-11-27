@@ -22,4 +22,4 @@ Todos los agentes (`coder-agent`, `tester-agent`, `verifier-agent`, `solve-agent
 ## 🧪 3. Políticas de Calidad y Pruebas
 - **Trazabilidad 1:1**: Cada regla de negocio (`BR-XXX`) y criterio de aceptación (`AC-XXX`) del contrato debe contar con un test asociado.
 - **Determinismo**: Las pruebas unitarias no deben depender de la red, de orden de ejecución aleatorio ni de tiempos de espera (`sleep`) no controlados.
-- **Verificación en Capas**: Toda feature debe satisfacer las 4 capas de verificación (`functional`, `static`, `security`, `arch`) antes de marcarse como `RESOLVED`.
+- **Verificación en Capas**: El Main Flow de todo contrato debe satisfacer las 4 capas de verificación (`functional`, `static`, `security`, `arch`), y cada AF, BR y AC la capa `functional`, antes de marcarse como `RESOLVED`.
