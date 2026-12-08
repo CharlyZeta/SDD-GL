@@ -11,6 +11,10 @@
 
 🌐 **Idioma:** Español | [**Read in English 🇬🇧 (README.md)**](README.md)
 
+**▶ [Demo en vivo del dashboard](https://charlyzeta.github.io/SDD-GL/)** · la CLI en 40 segundos: el Gate frena un spec incompleto y después el Loop reclama cada criterio y deja su evidencia.
+
+![Demo de la CLI de SDD-GL: Gate, aprobación y Loop sobre un contrato de login con passkeys](assets/sdd-gl-demo.gif)
+
 > *La especificación no es documentación: es el contrato de completitud.*
 
 SDD-GL es un framework multiplataforma y herramienta compatible con el estándar Model Context Protocol (MCP) que implementa un proceso de desarrollo guiado por especificaciones (Spec-Driven Development), diseñado específicamente para **un solo desarrollador**. Proporciona gobernanza selectiva en **Claude Code**, **Google Antigravity CLI & IDE**, **Cursor**, **Windsurf**, **VS Code** y **Zed**. Resuelve un problema fundamental: al trabajar en solitario con IA, no es práctico revisar cada microiteración, pero tampoco se puede ceder el control total en las decisiones de diseño.
@@ -825,12 +829,14 @@ sdd-gl/
 │   ├── dashboard-gen.js     ← Generador del dashboard (modo local y showcase público).
 │   └── sdd-gl-mcp-spec.md   ← Esquemas de tools y configuración por cliente.
 ├── assets/
-│   └── sdd-gl-cover.png
+│   ├── sdd-gl-cover.png
+│   └── sdd-gl-demo.gif      ← GIF de la demo de la CLI (se regenera desde scripts/demo/).
 ├── examples/
 │   └── contracts/           ← Contratos showcase públicos (curados y resueltos).
 ├── contracts/               ← Specs de trabajo locales (gitignored — privadas).
 ├── scripts/
-│   └── release.js           ← Sube la versión en manifiestos y badges, y verifica la deriva.
+│   ├── release.js           ← Sube la versión en manifiestos y badges, y verifica la deriva.
+│   └── demo/                ← Tape de VHS y fixtures que graban assets/sdd-gl-demo.gif.
 ├── test-sandbox/            ← 15 suites: core, CLI, métricas, uso, CI, interop y fixtures.
 ├── .claude/
 │   ├── agents/              ← 6 adaptadores de agente (español).

@@ -11,6 +11,10 @@
 
 🌐 **Language:** English | [**Leer en Español 🇪🇸 (README.es.md)**](README.es.md)
 
+**▶ [Live dashboard demo](https://charlyzeta.github.io/SDD-GL/)** · the CLI in 40 seconds: Gate blocks an incomplete spec, then the Loop claims each criterion and records its evidence.
+
+![SDD-GL CLI demo: Gate, approval and Loop on a passkey login contract](assets/sdd-gl-demo.gif)
+
 > *The specification is not documentation: it is the contract of completeness.*
 
 SDD-GL is a multi-platform framework and Model Context Protocol (MCP) tool that implements a Spec-Driven Development (SDD) process designed specifically for **solo developers**. It provides selective governance across **Claude Code**, **Google Antigravity CLI & IDE**, **Cursor**, **Windsurf**, **VS Code**, and **Zed**. It addresses a fundamental challenge: when working alone with AI, reviewing every single micro-iteration is impractical, yet yielding complete control over design decisions is risky.
@@ -824,12 +828,14 @@ sdd-gl/
 │   ├── dashboard-gen.js     ← Dashboard generator (local and public showcase modes).
 │   └── sdd-gl-mcp-spec.md   ← Tool schemas and per-client configuration.
 ├── assets/
-│   └── sdd-gl-cover.png
+│   ├── sdd-gl-cover.png
+│   └── sdd-gl-demo.gif      ← CLI demo GIF (regenerated from scripts/demo/).
 ├── examples/
 │   └── contracts/           ← Public showcase contracts (curated and resolved).
 ├── contracts/               ← Local working specs (gitignored — private).
 ├── scripts/
-│   └── release.js           ← Version bump across manifests and README badges, plus the drift check.
+│   ├── release.js           ← Version bump across manifests and README badges, plus the drift check.
+│   └── demo/                ← VHS tape and fixtures that record assets/sdd-gl-demo.gif.
 ├── test-sandbox/            ← 15 suites: core, CLI, metrics, usage, CI, interop and fixtures.
 ├── .claude/
 │   ├── agents/              ← 6 agent adapters (Spanish).
