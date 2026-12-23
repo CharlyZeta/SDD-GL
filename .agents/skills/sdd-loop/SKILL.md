@@ -37,7 +37,8 @@ If Status is DRAFT or Mode is GATE → do not activate. Tell the user to use the
    b. Delegate to the appropriate subagent (see delegation table below)
    c. Append entry to the Glass Box audit file with: `files_read`, `diff_generated`, `test_command`, `runner_output`, and `decision_rationale`
    d. If the subagent returns `BLOCKED` (Coder) or `NOT_WRITABLE` (Tester) → write to Ambiguity Log → write ❌ → change Mode: GATE, Status: DRAFT → persist → STOP
-   e. If PASS → write ✅ → persist
+   e. If PASS → write ✅ → persist. Prefer `sdd verify [ID]`: it runs each layer command once and closes
+      every item that run proves. Use `sdd loop --pass --evidence` only for what no command covers
    f. If FAIL → retry up to 3 times: sdd-solve-agent for a localized finding, sdd-coder-agent otherwise
    g. If 3 failures:
       - If a reviewer-guided retry cycle was already attempted for this item → write persistent failure to Ambiguity Log → write ❌ → change Mode: GATE, Status: DRAFT → persist → STOP

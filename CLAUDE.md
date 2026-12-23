@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator
 
-**Versión del protocolo: 0.6.7** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Versión del protocolo: 0.7.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 Para Antigravity/Antigravity CLI, ver AGENTS.md.
 
 ## Identidad
@@ -63,7 +63,8 @@ waiver explícito `STORY-OK` / `BUDGET-OK` en el Ambiguity Log.
 ## Loop: el mapa es el estado
 
 - `sdd loop <ID>` reclama el próximo ítem `❌`; `--item NOMBRE --layer CAPA` apunta a una fila.
-- `sdd loop <ID> --pass|--fail --evidence "…"` registra el resultado real (nunca lo inventes).
+- `sdd verify <ID>` corre los comandos del proyecto y cierra lo que prueban: es la forma preferida de cerrar ítems.
+- `sdd loop <ID> --pass|--fail --evidence "…"` declara un resultado real que ningún comando cubre (nunca lo inventes).
 - `sdd loop <ID> --blocked "motivo"` registra la ambigüedad y devuelve el contrato a DRAFT/GATE.
 - `sdd reconcile <ID>` reabre solo los ítems cuyo criterio cambió; el Loop lo hace solo antes
   de reclamar.
@@ -150,6 +151,8 @@ sdd validate <ID>        Veredicto del Gate; exit 0 solo si READY
 sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (solo con un sí explícito del humano; registra hash del spec)
 sdd next                 Próximas acciones ordenadas
 sdd loop <ID>            Reclamar / reportar un ítem
+sdd verify <ID>          Correr los comandos del proyecto y cerrar lo que prueban
+sdd watch [ID]           Panel de avance en la terminal (para el humano)
 sdd graph                Orden topológico según depends_on
 sdd split <ID>           Propone el corte de un contrato sobredimensionado
 sdd reconcile <ID>       Reabre solo los criterios que cambiaron

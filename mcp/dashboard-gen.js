@@ -9,6 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const { escapeHtml, escapeData, icon, donut, bars, CSS } = require('./dashboard-ui.js');
 
+// Loaded on demand: server.js requires this module too.
+const parseCompletionMap = text => require('./server.js').parseCompletionMap(text);
+const rowOrigins = (...args) => require('./server.js').rowOrigins(...args);
+
 function getProjectRoot(customRoot) {
   if (customRoot) return customRoot;
   if (process.env.SDD_PROJECT_ROOT) return process.env.SDD_PROJECT_ROOT;
@@ -124,6 +128,10 @@ function generateDashboard(customRoot, options = {}) {
         };
       });
 
+      const id = idMatch ? idMatch[1].trim() : file.replace('.md', '');
+      const map = publicShowcase ? null : parseCompletionMap(content.replace(/\r\n/g, '\n'));
+      const verifiedItems = map ? rowOrigins(id, map.rows, RUNS_DIR).filter(origin => origin === 'verified').length : 0;
+
       const totalItems = mapItems.length;
       const passedItems = mapItems.filter(i => i.status === '✅').length;
       const pendingItems = mapItems.filter(i => i.status === '❌').length;
@@ -131,7 +139,9 @@ function generateDashboard(customRoot, options = {}) {
       const progressPct = totalItems > 0 ? Math.round((passedItems / totalItems) * 100) : (statusMatch && statusMatch[1] === 'RESOLVED' ? 100 : 0);
 
       return {
-        id: idMatch ? idMatch[1].trim() : file.replace('.md', ''),
+        id,
+        verifiedItems,
+        declaredItems: passedItems - verifiedItems,
         title: titleMatch ? titleMatch[1].trim() : 'Sin Título',
         status: statusMatch ? statusMatch[1].trim() : 'DRAFT',
         mode: modeMatch ? modeMatch[1].trim() : 'GATE',
@@ -151,6 +161,8 @@ function generateDashboard(customRoot, options = {}) {
 
   // 2. Quality metrics — only values that exist on disk (FEAT-0008: no fabricated numbers).
   let metrics = {
+    verified_steps: 0,
+    declared_steps: 0,
     first_pass_quality_rate: null,
     average_retries: null,
     ambiguity_escalation_rate: null,
@@ -212,7 +224,11 @@ function generateDashboard(customRoot, options = {}) {
       const ledger = JSON.parse(fs.readFileSync(METRICS_FILE, 'utf8'));
       if (ledger && ledger.schema_version === 1) {
         metricsSource = '.sdd/metrics.json';
-        metrics.first_pass_quality_rate = ledger.first_pass_quality_rate;
+        // FEAT-0041 BR-003: only verified steps say something about quality.
+        const counters = ledger.counters || {};
+        metrics.verified_steps = Number(counters.verified_steps) || 0;
+        metrics.declared_steps = Math.max(0, (Number(counters.steps_total) || 0) - metrics.verified_steps);
+        metrics.first_pass_quality_rate = metrics.verified_steps > 0 ? ledger.first_pass_quality_rate : null;
         metrics.average_retries = ledger.average_retries;
         metrics.ambiguity_escalation_rate = ledger.ambiguity_escalation_rate;
         metrics.layer_success_rates = ledger.layer_success_rates || metrics.layer_success_rates;
@@ -384,10 +400,11 @@ ${CSS}
           <span class="text-xs font-semibold uppercase tracking-wider">First-Pass Quality (FPQR)</span>
           ${icon('target', 'w-5 h-5 text-sddCyan')}
         </div>
-        <div class="text-3xl font-extrabold text-white neon-text-cyan">${metricsHasData ? `${metrics.first_pass_quality_rate}%` : 'sin datos'}</div>
+        <div class="text-3xl font-extrabold text-white neon-text-cyan">${metricsHasData && metrics.first_pass_quality_rate !== null ? `${metrics.first_pass_quality_rate}%` : 'sin datos'}</div>
         <p class="text-xs text-gray-400 mt-2 flex items-center">
           <span class="text-sddEmerald font-medium mr-1">Fuente:</span> ${metricsSource}
         </p>
+        ${metricsHasData ? `<p class="text-xs text-gray-400 mt-1">Solo pasos verificados: ${metrics.verified_steps} · declarados: ${metrics.declared_steps}</p>` : ''}
       </div>
 
       <!-- KPI 2 -->
@@ -398,7 +415,7 @@ ${CSS}
         </div>
         <div class="text-3xl font-extrabold text-white neon-text-emerald">${metricsHasData ? layerEntries.map(([, value]) => formatRate(value)).join(' · ') : 'sin datos'}</div>
         <p class="text-xs text-gray-400 mt-2">
-          ${metricsHasData ? 'Funcional · Estático · Seguridad · Arquitectura' : 'El ledger de calidad todavía no registró pasos.'}
+          ${metricsHasData ? `Funcional · Estático · Seguridad · Arquitectura (incluye ${metrics.declared_steps} pasos declarados)` : 'El ledger de calidad todavía no registró pasos.'}
         </p>
       </div>
 
@@ -818,6 +835,7 @@ ${CSS}
             <div class="pt-3 border-t border-sddBorder/60 space-y-2">
               <div class="flex items-center justify-between text-xs text-gray-400">
                 <span>Modo: <strong class="text-gray-200">${c.gateMode}</strong></span>
+                <span>Verificados: <strong class="text-gray-200">${c.verifiedItems}</strong> · declarados: <strong class="text-gray-200">${c.declaredItems}</strong></span>
                 <span>BR: <strong class="text-gray-200">${c.brCount}</strong> | AC: <strong class="text-gray-200">${c.acCount}</strong></span>
               </div>
               <div>

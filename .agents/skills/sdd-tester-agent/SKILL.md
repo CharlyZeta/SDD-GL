@@ -30,8 +30,9 @@ You write and execute tests against Contract criteria.
 
 ## Rules
 
-- Each test name **must reference the criterion ID**
-  - ✅ `testBR001_amountMustBeGreaterThanZero()`
+- Each test title **must name the Contract and the criterion**: without both, `sdd verify` cannot close the item
+  - ✅ `test('FEAT-0001 BR-001: the amount is greater than zero')`, `@DisplayName("FEAT-0001 BR-001: …")`
+    or `def test_FEAT_0001_BR_001_amount_is_positive()`
   - ❌ `testAmountValidation()`
 - If a criterion is not verifiable with available data → report `NOT_WRITABLE` with reason
   → do NOT write a test that always passes

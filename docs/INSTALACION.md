@@ -126,6 +126,8 @@ npx sdd new "notificaciones por email" --type FEAT
 npx sdd validate FEAT-0001     # Gate + contradicciones + atomicidad
 npx sdd next                   # qué hacer ahora (respeta depends_on)
 npx sdd loop FEAT-0001         # reclama el próximo ítem del mapa
+npx sdd verify FEAT-0001       # corre los tests y cierra lo que prueban
+npx sdd watch                  # panel de avance, en otra terminal
 npx sdd graph                  # orden de ejecución por dependencias
 npx sdd report FEAT-0001       # informe de ejecución (mapa + eventos + métricas)
 ```

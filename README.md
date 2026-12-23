@@ -3,7 +3,7 @@
 ![SDD-GL Cover](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.7-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -410,9 +410,21 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 | `sdd split <ID>` | proposes the cut of an oversized contract (`--write` creates the drafts) |
 | `sdd reconcile <ID>` | re-opens only the items whose criterion changed in the spec |
 | `sdd review` | coverage heatmap per contract: which BR/AC have a test and which are orphans (same corpus and rule as the MCP `sdd_audit_traceability`; reads `test_dirs` and `source_dirs` from `.sdd/config.json`) |
+| `sdd verify <ID>` | runs the project command of each layer once and closes the items it proves; an AF, BR or AC needs a green suite and a test title naming the contract and the criterion |
+| `sdd watch [ID]` | live progress panel in the terminal: verified, declared and open items, current attempt and whether it needs you (`--once` prints it once) |
 | `sdd dashboard` | generates the private local dashboard in `.sdd/dashboard.html` |
 | `sdd sync` | checks that every agent exists in all platform adapters |
 | `sdd report <ID>` | execution report: map, run events, metrics and verdict |
+
+### Verified or declared
+
+`sdd verify` takes each command from `SDD_LOOP_CMD_<LAYER>`, then from `.sdd/config.json`, and for the functional layer falls back to `npm test` when the project defines it:
+
+```json
+{ "commands": { "functional": "mvn -q test", "static": "npm run lint" } }
+```
+
+Every ✅ says where it comes from. **Verified** means SDD-GL ran the command and stored its exit code and commit. **Declared** means someone reported it with `sdd loop --pass`. The first-pass rate uses verified steps only and reads "sin datos" without them. `sdd verify` proves that the suite passed and that a test names the criterion, not that the test is a good one.
 
 Every command accepts `--json` (for CI) and `--root <dir>`. Exit codes are stable: `0` clean, `1` findings, `2` usage error. Read-only commands never create files in the project.
 
@@ -789,7 +801,7 @@ Cycle 3: AC-001 ✅, AC-002 ✅, AC-003 ✅ → Final Status: RESOLVED
 
 ### Known Limitations
 * **Split drafts need a human**: `sdd split --write` creates the stubs with the assigned criteria, but the User Story and the Main Flow of each part must be written by hand before approval.
-* **Evidence is checked for presence, not truth**: a PASS without evidence is refused, but the core cannot verify that the evidence is the real output of the named test.
+* **Declared evidence is checked for presence, not truth**: `sdd loop --pass` refuses an empty evidence but cannot tell whether it is real. `sdd verify` runs the command itself, and every view separates both.
 * **Retries are protocol, not code**: the 3-attempt limit and the guided reviewer retry are defined in `protocol/loop.md`; the core does not count attempts.
 * **Reconciliation is textual**: the hash covers the normalized criterion text, so rewording a rule without changing its meaning still re-opens that item.
 
@@ -810,7 +822,8 @@ sdd-gl/
 ├── CONSTITUTION.md          ← Architectural laws and security guardrails.
 ├── LICENSE                  ← MIT.
 ├── bin/
-│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, graph, split, reconcile, review, dashboard, sync, doctor.
+│   ├── watch.js             ← Terminal progress panel (read-only).
+│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, verify, watch, graph, split, reconcile, review, dashboard, sync, doctor.
 ├── docs/
 │   ├── index.html           ← Public showcase dashboard (examples/ only, never the private contracts).
 │   ├── INSTALACION.md       ← Step-by-step installation per platform.

@@ -110,7 +110,7 @@ describe('FEAT-0008 — Alternative Flows', () => {
     const result = handleToolCall('sdd_get_metrics', {});
 
     assert.strictEqual(result.source, 'defaults');
-    assert.strictEqual(result.first_pass_quality_rate, 0);
+    assert.strictEqual(result.first_pass_quality_rate, null);
   });
 });
 
@@ -222,6 +222,7 @@ describe('FEAT-0008 — Acceptance Criteria', () => {
         schema_version: 1,
         last_updated: new Date().toISOString(),
         first_pass_quality_rate: 87.5,
+        counters: { steps_total: 8, verified_steps: 8, verified_pass: 7 },
         average_retries: 0.25,
         ambiguity_escalation_rate: 4.5,
         layer_success_rates: { functional: 90, static: 100, security: 100, arch: 50 }

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.7.0] — 2026-12-23
+
+### Added
+
+- **`sdd verify <ID>`** runs the project command of each layer once and closes the items that run proves. An AF, BR or AC needs a green suite and a test title naming the contract and the criterion. Each result stores the command, exit code, duration, commit and whether there were uncommitted changes. `sdd_step_loop` does the same with `verify: true` and `item_id: "all"` (FEAT-0040).
+- **`commands` in `.sdd/config.json`** sets the command of each layer; `SDD_LOOP_CMD_<LAYER>` still wins (FEAT-0040).
+- **`sdd watch [ID]`**: a read-only terminal panel with progress per layer, the item in progress, its attempt and the one thing that needs you, if any. `--once` prints it a single time (FEAT-0042).
+
+### Changed
+
+- **Every ✅ is either verified or declared**: verified when SDD-GL ran the command, declared when someone reported it with `sdd loop --pass`. `sdd status`, `sdd report`, the dashboard and `sdd_get_metrics` show both. Results recorded by earlier versions count as declared (FEAT-0041).
+- **The first-pass rate uses verified steps only.** Without them it is `null` in `.sdd/metrics.json` and `sdd_get_metrics`, and "sin datos" in the views. Projects that only declared results lose the percentage they used to see (FEAT-0041).
+- **`verify: true` no longer assumes a command**: the static, security and architecture layers pointed to a file that only exists in this repository, and `npm test` now runs only if the project defines it. An item no test names stays open even when the suite passes (FEAT-0040).
+
+### Fixed
+
+- **`sdd split` keeps the area**: the parts of `FIX-UI-001` are now `FIX-UI-002` onwards instead of taking numbers from the general series (FIX-0018).
+
 ## [0.6.7] — 2026-12-23
 
 ### Security

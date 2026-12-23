@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
+const { execFileSync } = require('child_process');
 const { runCommand, timeoutFrom } = require('./run-command.js');
 
 const PROJECT_ROOT = process.env.SDD_PROJECT_ROOT || process.cwd();
@@ -110,14 +111,6 @@ function collectUsedContractIds(dir) {
 const RESULT_VALUES = ['PASS', 'FAIL', 'BLOCKED', 'NOT_WRITABLE'];
 const RESULT_TO_STATUS = { PASS: '✅', FAIL: '❌', BLOCKED: '❌', NOT_WRITABLE: '❌' };
 
-// Default verification command per layer. Override with SDD_LOOP_CMD_<LAYER>.
-const DEFAULT_LAYER_COMMANDS = {
-  functional: 'npm test',
-  static: 'node test-sandbox/multilayer-verifier.test.js',
-  security: 'node test-sandbox/multilayer-verifier.test.js',
-  arch: 'node test-sandbox/multilayer-verifier.test.js'
-};
-
 function normalizeReportedResult(value) {
   if (value === undefined || value === null || value === '') return null;
   const normalized = String(value).trim().toUpperCase();
@@ -125,10 +118,21 @@ function normalizeReportedResult(value) {
   return { invalid: String(value) };
 }
 
+// FEAT-0040 BR-002: environment, then `commands` in .sdd/config.json, then the project's
+// own test script. There is no default for the other layers: nothing is assumed.
 function resolveLayerCommand(layer) {
-  const envKey = `SDD_LOOP_CMD_${String(layer).toUpperCase()}`;
-  if (process.env[envKey]) return process.env[envKey];
-  return DEFAULT_LAYER_COMMANDS[layer] || null;
+  const fromEnv = process.env[`SDD_LOOP_CMD_${String(layer).toUpperCase()}`];
+  if (fromEnv) return fromEnv;
+  const commands = readProjectConfig(PROJECT_ROOT).commands;
+  const configured = commands && commands[layer];
+  if (typeof configured === 'string' && configured.trim()) return configured.trim();
+  if (layer !== 'functional') return null;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
+    return manifest.scripts && manifest.scripts.test ? 'npm test' : null;
+  } catch (error) {
+    return null;
+  }
 }
 
 function tailOutput(value, limit = 1500) {
@@ -173,7 +177,7 @@ function defaultMetrics() {
   return {
     schema_version: METRICS_SCHEMA_VERSION,
     last_updated: null,
-    first_pass_quality_rate: 0,
+    first_pass_quality_rate: null,
     average_retries: 0,
     layer_success_rates: layerSuccessRates,
     ambiguity_escalation_rate: 0,
@@ -182,6 +186,8 @@ function defaultMetrics() {
       steps_pass: 0,
       steps_fail: 0,
       steps_blocked: 0,
+      verified_steps: 0,
+      verified_pass: 0,
       retries_total: 0,
       ambiguities_escalated: 0,
       contracts_resolved: 0
@@ -192,13 +198,16 @@ function defaultMetrics() {
 
 function mergeMetrics(parsed) {
   const base = defaultMetrics();
-  return {
+  const merged = {
     ...base,
     ...parsed,
     layer_success_rates: { ...base.layer_success_rates, ...(parsed.layer_success_rates || {}) },
     counters: { ...base.counters, ...(parsed.counters || {}) },
     per_layer: { ...base.per_layer, ...(parsed.per_layer || {}) }
   };
+  // FEAT-0041 BR-003: a rate built only from declared steps says nothing about quality.
+  if (!merged.counters.verified_steps) merged.first_pass_quality_rate = null;
+  return merged;
 }
 
 // Reads the ledger. Only counter/rate data is stored: no PII, no secrets (BR-004).
@@ -229,7 +238,7 @@ function recomputeDerivedMetrics(metrics) {
   const ratio = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
   const counters = metrics.counters;
 
-  metrics.first_pass_quality_rate = ratio(counters.steps_pass, counters.steps_total);
+  metrics.first_pass_quality_rate = counters.verified_steps > 0 ? ratio(counters.verified_pass, counters.verified_steps) : null;
   metrics.average_retries = counters.contracts_resolved > 0
     ? Math.round((counters.retries_total / counters.contracts_resolved) * 100) / 100
     : 0;
@@ -253,12 +262,16 @@ function writeMetricsAtomic(metrics) {
   fs.renameSync(tmp, METRICS_FILE);
 }
 
-function recordStepOutcome(layer, itemStatus, contractJustResolved) {
+function recordStepOutcome(layer, itemStatus, contractJustResolved, origin) {
   const { metrics } = readMetrics();
   const bucket = metrics.per_layer[layer] || { steps: 0, pass: 0, fail: 0 };
 
   metrics.counters.steps_total += 1;
   bucket.steps += 1;
+  if (origin === 'verified') {
+    metrics.counters.verified_steps += 1;
+    if (itemStatus === 'PASS') metrics.counters.verified_pass += 1;
+  }
 
   if (itemStatus === 'PASS') {
     metrics.counters.steps_pass += 1;
@@ -931,6 +944,9 @@ function collectTestCorpus(root, testDirs) {
     for (const match of text.matchAll(/\b(?:test|it|describe)\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
       titles.push(match[1]);
     }
+    // JUnit display names, and Java/Python test names (FEAT_0001_AC_001 reads as FEAT-0001-AC-001).
+    for (const match of text.matchAll(/@DisplayName\s*\(\s*"([^"]+)"/g)) titles.push(match[1]);
+    for (const match of text.matchAll(/(?:\bvoid|^\s*(?:async\s+)?def)\s+(\w+)\s*\(/gm)) titles.push(match[1].replace(/_/g, '-'));
     files.push({ file: path.relative(root, full), text, titles });
   });
   return files;
@@ -1201,7 +1217,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         contract_id: { type: 'string', description: 'Target contract ID in APPROVED status' },
-        item_id: { type: 'string', description: 'Specific criterion/layer ID or "auto" for next item' },
+        item_id: { type: 'string', description: 'Specific criterion/layer ID, "auto" for the next item, or "all" with verify to check every open item' },
         layer: {
           type: 'string',
           enum: ['functional', 'static', 'security', 'arch'],
@@ -1215,7 +1231,7 @@ const TOOLS = [
         evidence: { type: 'string', description: 'Test/runner output backing the reported result (required and non-empty for PASS)' },
         verify: {
           type: 'boolean',
-          description: 'Legacy explicit path: run the layer verification command instead of claiming the item.'
+          description: 'Run the project command of the layer and record its real result (origin: verified) instead of claiming the item.'
         }
       },
       required: ['contract_id']
@@ -1337,6 +1353,252 @@ ${closing}`;
 // Tool handlers
 // Every invocation is counted locally (FEAT-0008). Telemetry is best-effort: a broken
 // ledger must never fail a tool call, but the failure is captured instead of swallowed.
+// ---------------------------------------------------------------------------
+// Loop engine shared by reported and verified steps
+// ---------------------------------------------------------------------------
+
+// Checks that the contract can run and returns its text and Completion Map lines, or
+// `refused` with the answer for the caller.
+function openLoop(contractId, filepath) {
+  let text = readContractText(filepath);
+
+  // AF-01: Contract must be APPROVED + LOOP
+  if (!isLoopEnabled(text)) {
+    return { refused: {
+      contract_id: contractId,
+      item_status: 'NOT_WRITABLE',
+      reason: 'Contract is not in APPROVED / LOOP mode.'
+    } };
+  }
+
+  // FIX-0004: the spec must still be the one the human approved. Contracts
+  // approved by hand or with the previous fingerprint format are not checked.
+  const approval = approvalDrift(text);
+  if (approval.drifted) {
+    const reason = `La spec cambió después de aprobarse (Approved-Hash ${approval.approved}, actual ${approval.current}). Revisar el cambio y volver a aprobar.`;
+    dispatchToolCall('sdd_log_ambiguity', { contract_id: contractId, item_id: 'SPEC', reason });
+    return { refused: {
+      contract_id: contractId,
+      item_status: 'NOT_WRITABLE',
+      reason,
+      transitioned_to: 'Status: DRAFT / Mode: GATE'
+    } };
+  }
+
+  // Reconcile the map with the current spec before claiming: only the items
+  // whose own criterion changed go back to ❌.
+  const reconciliation = reconcileContract(contractId);
+  if (reconciliation && reconciliation.changed) {
+    text = readContractText(filepath);
+  }
+
+  // Completion Map: reuse it when present, otherwise build and persist it from the
+  // inference table in protocol/contract.md (FEAT-0007 Main Flow step 2).
+  const readMapLines = (source) => {
+    const match = source.match(/## Completion Map\n([\s\S]*?)(?:\n## |\n*$)/);
+    if (!match) return [];
+    return match[1].split('\n').map(l => l.trim()).filter(l => l.startsWith('# ') && l.includes('|'));
+  };
+
+  let mapLines = readMapLines(text);
+
+  if (mapLines.length < 2) {
+    const built = buildCompletionMap(text, contractId);
+    if (!built) {
+      return { refused: {
+        contract_id: contractId,
+        item_status: 'BLOCKED',
+        reason: 'No inferable criteria (Main Flow / AF / BR / AC) to build a Completion Map.'
+      } };
+    }
+
+    text = /##\s+Completion Map/.test(text)
+      ? text.replace(/##\s+Completion Map\n[\s\S]*$/, `## Completion Map\n${built}\n`)
+      : `${text.trimEnd()}\n\n## Completion Map\n${built}\n`;
+
+    writeContractText(filepath, text);
+    mapLines = readMapLines(text);
+    // First build: store the baseline hashes so later edits can be reconciled.
+    writeContractState(contractId, computeCriteriaHashes(text));
+  }
+
+  return { text, mapLines };
+}
+
+// Writes one outcome to the map, the metrics, the audit log and the run ledger.
+// FEAT-0041 BR-001: `origin` is decided by the code path, never by the caller's evidence.
+function recordResult({ contractId, filepath, row, itemStatus, evidence, origin, verification }) {
+  const previousStatus = row.status;
+  const newStatus = RESULT_TO_STATUS[itemStatus];
+  const text = readContractText(filepath);
+
+  // BR-002: mutate exactly the target line, and only when the state changes.
+  const statusChanged = newStatus !== previousStatus;
+  if (statusChanged) {
+    writeContractText(filepath, text.replace(row.raw, () => row.raw.replace(`| ${previousStatus}`, `| ${newStatus}`)));
+  }
+
+  // FEAT-0016 BR-003 / AF-02: the metrics ledger is updated atomically with the
+  // step. If it cannot be written, the step is refused and the contract change
+  // is rolled back instead of leaving the two records out of sync.
+  try {
+    recordStepOutcome(row.layer, itemStatus, statusChanged && isContractFullyComplete(readContractText(filepath)), origin);
+  } catch (e) {
+    if (statusChanged) writeContractText(filepath, text);
+    return { error: `Cannot update .sdd/metrics.json: ${e.message}` };
+  }
+
+  // BR-004: audit log under .sdd/runs/<contract_id>/ with an identifiable item name.
+  const contractRunsDir = path.join(SDD_RUNS_DIR, contractId);
+  fs.mkdirSync(contractRunsDir, { recursive: true });
+  const now = new Date().toISOString();
+  const safeItemName = row.name.replace(/[^A-Za-z0-9._-]+/g, '-');
+  const layerSuffix = row.name === 'Main Flow' && row.layer !== 'functional' ? `-${row.layer}` : '';
+  const auditPath = path.join(contractRunsDir, `${safeItemName}${layerSuffix}-${now.replace(/[:.]/g, '-')}.log`);
+  fs.writeFileSync(auditPath, `# EXECUTION AUDIT: ${contractId}
+# Timestamp: ${now}
+# Item: ${row.name}
+# Layer: ${row.layer}
+# Test ID: ${row.testId}
+# Agent: ${row.agent}
+# Previous Status: ${previousStatus}
+# New Status: ${newStatus}
+# Result: ${itemStatus}
+# Origin: ${origin}
+# Evidence:
+${evidence}
+`, 'utf8');
+
+  appendRunEvent(contractId, {
+    ts: now,
+    contract: contractId,
+    item: row.name,
+    layer: row.layer,
+    test_id: row.testId,
+    agent: row.agent,
+    event: 'RESULT',
+    result: itemStatus,
+    origin,
+    previous_status: previousStatus,
+    new_status: newStatus,
+    evidence: String(evidence).slice(0, 500),
+    ...(verification ? { verification } : {}),
+    audit_log_path: auditPath
+  });
+
+  return { newStatus, auditPath };
+}
+
+function readGitState() {
+  const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: PROJECT_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10000 }).trim();
+  try {
+    return { commit: git('rev-parse', '--short', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
+  } catch (error) {
+    return { commit: null, dirty: null }; // no git, or no commit yet
+  }
+}
+
+// FEAT-0040 BR-001: what a green functional suite proves. A criterion needs a test whose
+// title names the contract and the criterion; the Main Flow, a test that names the contract.
+function provenBySuite(contractId) {
+  const config = readProjectConfig(PROJECT_ROOT);
+  const names = (title, id) => new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(id)}(?![A-Za-z0-9])`).test(title);
+  const titles = collectTestCorpus(PROJECT_ROOT, configuredDirs(config, 'test_dirs', DEFAULT_TEST_DIRS))
+    .flatMap(entry => entry.titles)
+    .filter(title => names(title, contractId));
+  return row => (row.name === 'Main Flow' ? titles.length > 0 : titles.some(title => names(title, row.name)));
+}
+
+// Runs the command of each layer once and records what it proves. `attempted` says which
+// rows a failure counts against (BR-004).
+function verifyRows(contractId, filepath, rows, attempted) {
+  if (process.env.SDD_LOOP_ACTIVE === '1') {
+    return { blocked: 'Recursive verification detected (the verification command invoked sdd_step_loop). Report the outcome explicitly with result/evidence.' };
+  }
+
+  const runs = [];
+  const items = [];
+  const git = readGitState();
+  for (const layer of [...new Set(rows.map(row => row.layer))]) {
+    const layerRows = rows.filter(row => row.layer === layer);
+    const leave = (row, reason) => items.push({ item: row.name, layer, status: row.status, result: null, reason });
+    const command = resolveLayerCommand(layer);
+    if (!command) {
+      const reason = `No verification command configured for layer "${layer}". Set commands.${layer} in .sdd/config.json or SDD_LOOP_CMD_${layer.toUpperCase()}.`;
+      runs.push({ layer, command: null, reason });
+      layerRows.forEach(row => leave(row, reason));
+      continue;
+    }
+
+    // FIX-0015: a command that hangs must not take the server with it.
+    const timeoutMs = timeoutFrom(process.env.SDD_LOOP_TIMEOUT_MS);
+    const env = { ...process.env, SDD_LOOP_ACTIVE: '1' };
+    delete env.SDD_PROJECT_ROOT; // the command runs in the project; its own tests pick their roots
+    const started = Date.now();
+    const run = runCommand(command, { cwd: PROJECT_ROOT, env, timeoutMs });
+    const passed = run.status === 0 && !run.timedOut;
+    const exit = run.timedOut ? 'timeout' : run.status === null ? 'error' : run.status;
+    const output = passed ? tailOutput(run.stdout) : `${tailOutput(run.stdout)}\n${tailOutput(run.stderr)}`;
+    const verification = { command, exit_code: exit, duration_ms: Date.now() - started, ...git };
+    const timeoutReason = run.timedOut
+      ? `Timeout: "${command}" did not finish within ${timeoutMs} ms and was stopped. Change the limit with SDD_LOOP_TIMEOUT_MS.`
+      : null;
+    runs.push({ layer, ...verification, passed, ...(passed ? {} : { output: `${timeoutReason ? `${timeoutReason}\n` : ''}${output.trim()}` }) });
+
+    const revision = git.commit ? `${git.commit}${git.dirty ? ' (con cambios sin commitear)' : ''}` : 'sin git';
+    const evidence = `command: ${command}\nexit: ${exit}\n${timeoutReason ? `${timeoutReason}\n` : ''}${output}\ncommit: ${revision}`;
+    const proves = passed && layer === 'functional' ? provenBySuite(contractId) : () => true;
+    for (const row of layerRows) {
+      if (passed && !proves(row)) {
+        leave(row, row.name === 'Main Flow'
+          ? `No test title names ${contractId}.`
+          : `No test title names ${contractId} and ${row.name}.`);
+        continue;
+      }
+      if (!passed && !attempted(row)) {
+        leave(row, timeoutReason || `"${command}" failed (exit ${exit}).`);
+        continue;
+      }
+      const result = passed ? 'PASS' : 'FAIL';
+      const recorded = recordResult({ contractId, filepath, row, itemStatus: result, evidence, origin: 'verified', verification });
+      if (recorded.error) return { blocked: recorded.error };
+      items.push({
+        item: row.name, layer, status: recorded.newStatus, result, audit_log_path: recorded.auditPath,
+        ...(passed ? {} : { reason: timeoutReason || `"${command}" failed (exit ${exit}).` })
+      });
+    }
+  }
+  return { runs, items };
+}
+
+function readRunEvents(contractId, runsDir = SDD_RUNS_DIR) {
+  try {
+    return fs.readFileSync(path.join(runsDir, contractId, 'events.ndjson'), 'utf8').split('\n').flatMap(line => {
+      try {
+        const event = JSON.parse(line);
+        return event ? [event] : [];
+      } catch (error) {
+        return [];
+      }
+    });
+  } catch (error) {
+    return [];
+  }
+}
+
+// FEAT-0041: who closed each ✅ row. Results recorded before origins existed are declared.
+function rowOrigins(contractId, rows, runsDir = SDD_RUNS_DIR) {
+  const last = new Map();
+  for (const event of readRunEvents(contractId, runsDir)) {
+    if (event.event === 'RESULT') last.set(`${event.item}|${event.test_id}`, event);
+  }
+  return rows.map(row => {
+    if (row.status !== '✅') return null;
+    const event = last.get(`${row.name}|${row.testId}`);
+    return event && event.result === 'PASS' && event.origin === 'verified' ? 'verified' : 'declared';
+  });
+}
+
 function handleToolCall(name, args, meta = {}) {
   const result = dispatchToolCall(name, args);
 
@@ -1414,67 +1676,10 @@ ${contractBody(type, args)}`;
       const filepath = resolveContractFile(args.contract_id);
       if (!filepath) return { error: `Contract ${args.contract_id} not found.` };
       ensureWritableDirs();
-      let text = readContractText(filepath);
 
-      // AF-01: Contract must be APPROVED + LOOP
-      if (!isLoopEnabled(text)) {
-        return {
-          contract_id: args.contract_id,
-          item_status: 'NOT_WRITABLE',
-          reason: 'Contract is not in APPROVED / LOOP mode.'
-        };
-      }
-
-      // FIX-0004: the spec must still be the one the human approved. Contracts
-      // approved by hand or with the previous fingerprint format are not checked.
-      const approval = approvalDrift(text);
-      if (approval.drifted) {
-        const reason = `La spec cambió después de aprobarse (Approved-Hash ${approval.approved}, actual ${approval.current}). Revisar el cambio y volver a aprobar.`;
-        dispatchToolCall('sdd_log_ambiguity', { contract_id: args.contract_id, item_id: 'SPEC', reason });
-        return {
-          contract_id: args.contract_id,
-          item_status: 'NOT_WRITABLE',
-          reason,
-          transitioned_to: 'Status: DRAFT / Mode: GATE'
-        };
-      }
-
-      // Reconcile the map with the current spec before claiming: only the items
-      // whose own criterion changed go back to ❌.
-      const reconciliation = reconcileContract(args.contract_id);
-      if (reconciliation && reconciliation.changed) {
-        text = readContractText(filepath);
-      }
-
-      // Completion Map: reuse it when present, otherwise build and persist it from the
-      // inference table in protocol/contract.md (FEAT-0007 Main Flow step 2).
-      const readMapLines = (source) => {
-        const match = source.match(/## Completion Map\n([\s\S]*?)(?:\n## |\n*$)/);
-        if (!match) return [];
-        return match[1].split('\n').map(l => l.trim()).filter(l => l.startsWith('# ') && l.includes('|'));
-      };
-
-      let mapLines = readMapLines(text);
-
-      if (mapLines.length < 2) {
-        const built = buildCompletionMap(text, args.contract_id);
-        if (!built) {
-          return {
-            contract_id: args.contract_id,
-            item_status: 'BLOCKED',
-            reason: 'No inferable criteria (Main Flow / AF / BR / AC) to build a Completion Map.'
-          };
-        }
-
-        text = /##\s+Completion Map/.test(text)
-          ? text.replace(/##\s+Completion Map\n[\s\S]*$/, `## Completion Map\n${built}\n`)
-          : `${text.trimEnd()}\n\n## Completion Map\n${built}\n`;
-
-        writeContractText(filepath, text);
-        mapLines = readMapLines(text);
-        // First build: store the baseline hashes so later edits can be reconciled.
-        writeContractState(args.contract_id, computeCriteriaHashes(text));
-      }
+      const session = openLoop(args.contract_id, filepath);
+      if (session.refused) return session.refused;
+      const { text, mapLines } = session;
 
       // Determine column layout from the header line (first map line).
       // Header formats:
@@ -1506,6 +1711,23 @@ ${contractBody(type, args)}`;
       };
 
       const parsedLines = mapLines.slice(1).map(parseMapLine);
+
+      // FEAT-0040: verify every open item, running each layer command once.
+      if (args.verify && args.item_id === 'all') {
+        const open = parsedLines.filter(line => line.status !== '✅');
+        const run = verifyRows(args.contract_id, filepath, open, line => line.status === '⏳');
+        if (run.blocked) return { contract_id: args.contract_id, item_status: 'BLOCKED', reason: run.blocked };
+        const closed = run.items.filter(item => item.status === '✅').length;
+        return {
+          contract_id: args.contract_id,
+          item_status: closed === open.length ? 'PASS' : 'INCOMPLETE',
+          closed,
+          open: open.length - closed,
+          progress: { total: parsedLines.length, done: parsedLines.length - open.length + closed },
+          runs: run.runs,
+          items: run.items
+        };
+      }
 
       // Find target item
       const itemId = args.item_id || 'auto';
@@ -1642,8 +1864,6 @@ ${contractBody(type, args)}`;
 
       let itemStatus;
       let evidence;
-      let newStatus;
-      let timeoutReason = null;
 
       if (reported) {
         // FEAT-0037: a reported PASS needs real evidence; nothing is invented and a
@@ -1660,117 +1880,36 @@ ${contractBody(type, args)}`;
           };
         }
         itemStatus = reported;
-        newStatus = RESULT_TO_STATUS[itemStatus];
       } else {
-        const command = resolveLayerCommand(layer);
-        if (!command) {
-          return {
-            contract_id: args.contract_id,
-            item_id: itemIdFound,
-            item_status: 'BLOCKED',
-            reason: `No verification command configured for layer "${layer}". Set SDD_LOOP_CMD_${String(layer).toUpperCase()}.`
-          };
-        }
-        if (process.env.SDD_LOOP_ACTIVE === '1') {
-          return {
-            contract_id: args.contract_id,
-            item_id: itemIdFound,
-            item_status: 'BLOCKED',
-            reason: 'Recursive verification detected (the verification command invoked sdd_step_loop). Report the outcome explicitly with result/evidence.'
-          };
-        }
-
-        // FIX-0015: a command that hangs must not take the server with it.
-        const timeoutMs = timeoutFrom(process.env.SDD_LOOP_TIMEOUT_MS);
-        const run = runCommand(command, {
-          cwd: PROJECT_ROOT,
-          env: { ...process.env, SDD_LOOP_ACTIVE: '1' },
-          timeoutMs
-        });
-        if (run.timedOut) {
-          itemStatus = 'FAIL';
-          timeoutReason = `Timeout: "${command}" did not finish within ${timeoutMs} ms and was stopped. Change the limit with SDD_LOOP_TIMEOUT_MS.`;
-          evidence = `command: ${command}\nexit: timeout\n${timeoutReason}\n${tailOutput(run.stdout)}\n${tailOutput(run.stderr)}`;
-        } else if (run.status === 0) {
-          itemStatus = 'PASS';
-          evidence = `command: ${command}\nexit: 0\n${tailOutput(run.stdout)}`;
-        } else {
-          itemStatus = 'FAIL';
-          evidence = `command: ${command}\nexit: ${run.status === null ? 'error' : run.status}\n${tailOutput(run.stdout)}\n${tailOutput(run.stderr)}`;
-        }
-        newStatus = RESULT_TO_STATUS[itemStatus];
-      }
-
-      // BR-002: mutate exactly the target line, and only when the state changes.
-      let statusChanged = false;
-      if (newStatus !== currentStatus) {
-        const updatedText = text.replace(targetLine, targetLine.replace(`| ${currentStatus}`, `| ${newStatus}`));
-        writeContractText(filepath, updatedText);
-        statusChanged = true;
-      }
-
-      // FEAT-0016 BR-003 / AF-02: the metrics ledger is updated atomically with the
-      // step. If it cannot be written, the step is refused and the contract change
-      // is rolled back instead of leaving the two records out of sync.
-      try {
-        const afterText = readContractText(filepath);
-        recordStepOutcome(layer, itemStatus, statusChanged && isContractFullyComplete(afterText));
-      } catch (e) {
-        if (statusChanged) writeContractText(filepath, text);
+        const run = verifyRows(args.contract_id, filepath, [parsed], () => true);
+        if (run.blocked) return { contract_id: args.contract_id, item_id: itemIdFound, item_status: 'BLOCKED', reason: run.blocked };
+        const [item] = run.items;
         return {
           contract_id: args.contract_id,
           item_id: itemIdFound,
-          item_status: 'BLOCKED',
-          reason: `Cannot update .sdd/metrics.json: ${e.message}`
+          item_status: item.result || 'BLOCKED',
+          layer,
+          audit_log_path: item.audit_log_path,
+          previous_status: currentStatus,
+          new_status: item.status,
+          ...(item.reason ? { reason: item.reason } : {})
         };
       }
 
-      // BR-004: audit log under .sdd/runs/<contract_id>/ with an identifiable item name.
-      const contractRunsDir = path.join(SDD_RUNS_DIR, args.contract_id);
-      if (!fs.existsSync(contractRunsDir)) {
-        fs.mkdirSync(contractRunsDir, { recursive: true });
-      }
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const safeItemName = String(itemIdFound).replace(/[^A-Za-z0-9._-]+/g, '-');
-      const auditPath = path.join(contractRunsDir, `${safeItemName}-${timestamp}.log`);
-      const auditContent = `# EXECUTION AUDIT: ${args.contract_id}
-# Timestamp: ${new Date().toISOString()}
-# Item: ${itemIdFound}
-# Layer: ${layer}
-# Test ID: ${testId}
-# Agent: ${parsed.agent}
-# Previous Status: ${currentStatus}
-# New Status: ${newStatus}
-# Result: ${itemStatus}
-# Evidence:
-${evidence}
-`;
-      fs.writeFileSync(auditPath, auditContent, 'utf8');
-
-      appendRunEvent(args.contract_id, {
-        ts: new Date().toISOString(),
-        contract: args.contract_id,
-        item: itemIdFound,
-        layer,
-        test_id: testId,
-        agent: parsed.agent,
-        event: 'RESULT',
-        result: itemStatus,
-        previous_status: currentStatus,
-        new_status: newStatus,
-        evidence: String(evidence).slice(0, 500),
-        audit_log_path: auditPath
+      const recorded = recordResult({
+        contractId: args.contract_id, filepath, row: parsed, itemStatus, evidence, origin: 'declared'
       });
-
+      if (recorded.error) {
+        return { contract_id: args.contract_id, item_id: itemIdFound, item_status: 'BLOCKED', reason: recorded.error };
+      }
       return {
         contract_id: args.contract_id,
         item_id: itemIdFound,
         item_status: itemStatus,
-        layer: layer,
-        audit_log_path: auditPath,
+        layer,
+        audit_log_path: recorded.auditPath,
         previous_status: currentStatus,
-        new_status: newStatus,
-        ...(timeoutReason ? { reason: timeoutReason } : {})
+        new_status: recorded.newStatus
       };
     }
 
@@ -1844,6 +1983,8 @@ ${evidence}
         // Progress comes from the Completion Map when it exists.
         const mapItems = (content.match(/^#\s+[^|\n]+\|[^\n]*\|\s*(?:✅|⏳|❌)\s*$/gm) || []);
         const done = mapItems.filter(line => line.trim().endsWith('✅')).length;
+        const map = done > 0 ? parseCompletionMap(content) : null;
+        const verified = map ? rowOrigins(idMatch ? idMatch[1] : file.replace(/\.md$/, ''), map.rows).filter(origin => origin === 'verified').length : 0;
 
         return {
           id: idMatch ? idMatch[1] : file.replace(/\.md$/, ''),
@@ -1852,7 +1993,7 @@ ${evidence}
           type: inferContractType(idMatch ? idMatch[1] : file, content, file),
           status: statusMatch ? statusMatch[1] : 'UNKNOWN',
           mode: modeMatch ? modeMatch[1] : 'UNKNOWN',
-          progress: { total: mapItems.length, done }
+          progress: { total: mapItems.length, done, verified, declared: done - verified }
         };
       });
 
@@ -1863,7 +2004,15 @@ ${evidence}
       // BR-001 / BR-002: `.sdd/metrics.json` is the single source of truth.
       // Without the file the response is an explicit zeroed ledger, never invented numbers.
       const { metrics, source, warning } = readMetrics();
-      const response = { ...metrics, source };
+      const { steps_total: total, steps_pass: pass, verified_steps: verified, verified_pass: verifiedPass } = metrics.counters;
+      const response = {
+        ...metrics,
+        source,
+        by_origin: {
+          verified: { steps: verified, pass: verifiedPass },
+          declared: { steps: total - verified, pass: pass - verifiedPass }
+        }
+      };
       if (warning) response.warning = warning;
       if (fs.existsSync(CONTRACTS_DIR)) {
         response.total_contracts = listContractFiles().length;
@@ -1993,7 +2142,11 @@ module.exports = {
   reconcileContract,
   computeCriteriaHashes,
   isContractText,
-  looksLikeContract
+  looksLikeContract,
+  parseCompletionMap,
+  extractSection,
+  rowOrigins,
+  readRunEvents
 };
 
 if (require.main === module) {

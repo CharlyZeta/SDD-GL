@@ -73,7 +73,7 @@ describe('FEAT-0016 — Main Flow', () => {
     assert.strictEqual(ledger.schema_version, 1);
     assert.strictEqual(ledger.counters.steps_total, 1);
     assert.strictEqual(ledger.counters.steps_pass, 1);
-    assert.strictEqual(ledger.first_pass_quality_rate, 100);
+    assert.strictEqual(ledger.first_pass_quality_rate, null, 'FEAT-0041: a declared step gives no quality rate');
     assert.strictEqual(ledger.counters.contracts_resolved, 1, 'a fully ✅ contract counts as resolved');
     assert.ok(typeof ledger.last_updated === 'string' && ledger.last_updated.length > 0);
     assert.ok(fs.readFileSync(file, 'utf8').includes('| ✅'));
@@ -89,7 +89,7 @@ describe('FEAT-0016 — Alternative Flows', () => {
 
     assert.strictEqual(result.source, 'defaults');
     assert.match(result.warning, /unreadable/i);
-    assert.strictEqual(result.first_pass_quality_rate, 0);
+    assert.strictEqual(result.first_pass_quality_rate, null);
   });
 
   test('AF-01: an outdated schema is rejected instead of trusted', () => {
@@ -100,7 +100,7 @@ describe('FEAT-0016 — Alternative Flows', () => {
 
     assert.strictEqual(result.source, 'defaults');
     assert.match(result.warning, /unexpected schema/i);
-    assert.strictEqual(result.first_pass_quality_rate, 0);
+    assert.strictEqual(result.first_pass_quality_rate, null);
   });
 
   test('AF-02: an unwritable ledger blocks the step and rolls the contract back', () => {
@@ -138,7 +138,7 @@ describe('FEAT-0016 — Business Rules', () => {
       layer_success_rates: { functional: 90, static: 100, security: 100, arch: 100 },
       counters: {
         steps_total: 8, steps_pass: 7, steps_fail: 1, steps_blocked: 0,
-        retries_total: 2, ambiguities_escalated: 0, contracts_resolved: 5
+        verified_steps: 8, verified_pass: 7, retries_total: 2, ambiguities_escalated: 0, contracts_resolved: 5
       },
       per_layer: {
         functional: { steps: 4, pass: 3, fail: 1 },
@@ -161,7 +161,7 @@ describe('FEAT-0016 — Business Rules', () => {
     fs.mkdirSync(path.dirname(metricsPath), { recursive: true });
     fs.writeFileSync(metricsPath, JSON.stringify({
       schema_version: 1,
-      counters: { steps_total: 3, steps_pass: 2, steps_fail: 1, steps_blocked: 0, retries_total: 1, ambiguities_escalated: 0, contracts_resolved: 2 },
+      counters: { steps_total: 3, steps_pass: 2, steps_fail: 1, steps_blocked: 0, verified_steps: 3, verified_pass: 2, retries_total: 1, ambiguities_escalated: 0, contracts_resolved: 2 },
       first_pass_quality_rate: 66.7
     }), 'utf8');
 
@@ -223,7 +223,7 @@ describe('FEAT-0016 — Acceptance Criteria', () => {
     const result = handleToolCall('sdd_get_metrics', {});
 
     assert.strictEqual(result.source, 'defaults');
-    assert.strictEqual(result.first_pass_quality_rate, 0);
+    assert.strictEqual(result.first_pass_quality_rate, null);
     assert.strictEqual(result.average_retries, 0);
     assert.strictEqual(result.counters.steps_total, 0);
     assert.strictEqual(result.layer_success_rates.functional, 0);
@@ -234,7 +234,7 @@ describe('FEAT-0016 — Acceptance Criteria', () => {
     fs.writeFileSync(metricsPath, JSON.stringify({
       schema_version: 1,
       first_pass_quality_rate: 75,
-      counters: { steps_total: 4, steps_pass: 3, steps_fail: 1, steps_blocked: 0, retries_total: 0, ambiguities_escalated: 0, contracts_resolved: 2 }
+      counters: { steps_total: 4, steps_pass: 3, steps_fail: 1, steps_blocked: 0, verified_steps: 4, verified_pass: 3, retries_total: 0, ambiguities_escalated: 0, contracts_resolved: 2 }
     }), 'utf8');
 
     const result = handleToolCall('sdd_get_metrics', {});
@@ -268,7 +268,7 @@ describe('FEAT-0016 — Acceptance Criteria', () => {
     const ledger = readLedger();
 
     assert.strictEqual(ledger.counters.steps_total, 2);
-    assert.strictEqual(ledger.first_pass_quality_rate, 50);
+    assert.strictEqual(ledger.first_pass_quality_rate, null, 'FEAT-0041: both steps were declared');
     assert.strictEqual(ledger.layer_success_rates.functional, 50);
     assert.strictEqual(ledger.counters.contracts_resolved, 1);
     assert.ok(ledger.last_updated);

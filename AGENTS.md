@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator (Antigravity)
 
-**Protocol version: 0.6.7** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Protocol version: 0.7.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 For Claude Code, see CLAUDE.md.
 
 ## Identity
@@ -61,7 +61,8 @@ explicit `STORY-OK` / `BUDGET-OK` waiver in the Ambiguity Log.
 ## Loop: the map is the state
 
 - `sdd loop <ID>` claims the next `❌` item; `--item NAME --layer LAYER` targets one row.
-- `sdd loop <ID> --pass|--fail --evidence "…"` records the real outcome (never invent it).
+- `sdd verify <ID>` runs the project commands and closes what they prove: the preferred way to close items.
+- `sdd loop <ID> --pass|--fail --evidence "…"` declares a real outcome no command covers (never invent it).
 - `sdd loop <ID> --blocked "reason"` logs the ambiguity and returns the contract to DRAFT/GATE.
 - `sdd reconcile <ID>` re-opens only the items whose criterion changed in the spec; the Loop
   does this automatically before claiming.
@@ -131,6 +132,8 @@ sdd validate <ID>        Gate verdict; exit 0 only when READY
 sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (only after an explicit human yes; records a spec hash)
 sdd next                 Ordered next actions
 sdd loop <ID>            Claim / report an item
+sdd verify <ID>          Run the project commands and close what they prove
+sdd watch [ID]           Terminal progress panel (for the human)
 sdd graph                Topological order from depends_on
 sdd split <ID>           Propose the cut of an oversized contract
 sdd reconcile <ID>       Re-open only the criteria that changed

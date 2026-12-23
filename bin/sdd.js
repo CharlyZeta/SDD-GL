@@ -41,7 +41,9 @@ const {
   writeContractText,
   computeTraceability,
   findContractIds,
-  declaredContractType
+  declaredContractType,
+  parseCompletionMap,
+  rowOrigins
 } = require('../mcp/server.js');
 
 // CLI usage is real usage of the methodology: it is counted and attributed to the
@@ -75,6 +77,8 @@ Comandos:
   report <ID>            Informe de ejecución del contrato
   approve <ID> --yes     Aprueba el contrato (HO-Gate) con huella del spec
   loop <ID>              Reclama el próximo ítem (--item/--layer; --pass/--fail/--blocked para reportar)
+  verify <ID>            Corre los comandos del proyecto y cierra los ítems que prueban
+  watch [ID]             Panel de avance en la terminal (--once: lo imprime una vez)
   graph                  Orden de ejecución según depends_on
   split <ID>             Propone el corte de un contrato sobredimensionado (--write crea borradores)
   reconcile <ID>         Reinicia solo los ítems cuyo criterio cambió en el spec
@@ -236,10 +240,12 @@ function commandStatus() {
       ? `${contract.progress.done}/${contract.progress.total}`
       : '—';
     const title = contract.title.length > 52 ? `${contract.title.slice(0, 51)}…` : contract.title;
-    return [contract.id, contract.type, contract.status, contract.mode, progress, title];
+    const verified = contract.progress.done > 0 ? `${contract.progress.verified}/${contract.progress.done}` : '—';
+    return [contract.id, contract.type, contract.status, contract.mode, progress, verified, title];
   });
 
-  console.log(formatTable(rows, ['ID', 'Tipo', 'Estado', 'Modo', 'Mapa', 'Título']));
+  console.log(formatTable(rows, ['ID', 'Tipo', 'Estado', 'Modo', 'Mapa', 'Verif.', 'Título']));
+  console.log('\nVerif.: ítems cerrados que comprobó sdd verify; el resto los declaró quien los reportó.');
   console.log(`\n${contracts.length} contrato(s). Proyecto: ${ROOT}`);
   return 0;
 }
@@ -425,6 +431,10 @@ function commandReport() {
 
   const items = parseMap(text);
   const done = items.filter(item => item.status === '✅').length;
+  const map = parseCompletionMap(text);
+  const origins = map ? rowOrigins(contractId, map.rows) : [];
+  const verified = origins.filter(origin => origin === 'verified').length;
+  const originLabel = { verified: 'verificado', declared: 'declarado' };
   const runs = readRunLogs(contractId);
   const metrics = callTool('sdd_get_metrics', {}, 'report', contractId);
 
@@ -439,14 +449,15 @@ function commandReport() {
   lines.push(`- **Estado:** ${header('Status')} · ${header('Mode')}`);
   lines.push(`- **Tipo:** ${header('Gate-Mode')} · archivo \`${source.file}\``);
   lines.push(`- **Progreso:** ${done}/${items.length} ítems del Completion Map`);
+  lines.push(`- **Origen:** ${verified} verificados · ${done - verified} declarados`);
   lines.push(`- **Generado:** ${new Date().toISOString()}`);
   lines.push('');
 
   lines.push('## Criterios');
   lines.push('');
   lines.push(formatTable(
-    items.map(item => [item.item, item.layer, item.agent, item.status]),
-    ['Ítem', 'Capa', 'Agente', 'Estado']
+    items.map((item, index) => [item.item, item.layer, item.agent, item.status, originLabel[origins[index]] || '—']),
+    ['Ítem', 'Capa', 'Agente', 'Estado', 'Origen']
   ));
   lines.push('');
 
@@ -475,7 +486,8 @@ function commandReport() {
 
   lines.push('## Métricas del proyecto');
   lines.push('');
-  lines.push(`- FPQR: ${metrics.first_pass_quality_rate}% · pasos: ${metrics.counters ? metrics.counters.steps_total : 0}`);
+  const rate = metrics.first_pass_quality_rate;
+  lines.push(`- FPQR: ${rate === null ? 'sin datos (ningún paso verificado)' : `${rate}%`} · pasos: ${metrics.by_origin.verified.steps} verificados, ${metrics.by_origin.declared.steps} declarados`);
   lines.push(`- Reintentos promedio por contrato: ${metrics.average_retries}`);
   lines.push('');
 
@@ -513,7 +525,8 @@ const DEFAULT_CONFIG = {
   layers: ['functional', 'static', 'security', 'arch'],
   suite: null,
   suite_policy: 'on_resolve',
-  timeout_seconds: 300
+  timeout_seconds: 300,
+  commands: {}
 };
 
 const CONSTITUTION_TEMPLATE = `# Constitución del proyecto
@@ -1352,13 +1365,13 @@ function buildSplitPlan(contractId) {
   };
 }
 
-function nextIds(type, count) {
+function nextIds(type, area, count) {
   const { computeNextContractId, collectUsedContractIds } = require('../mcp/server.js');
   const used = collectUsedContractIds(path.join(ROOT, 'contracts'));
 
   const ids = [];
   for (let index = 0; index < count; index += 1) {
-    ids.push(computeNextContractId([...used, ...ids], type));
+    ids.push(computeNextContractId([...used, ...ids], type, area));
   }
   return ids;
 }
@@ -1401,8 +1414,9 @@ function commandSplit() {
     return 0;
   }
 
-  const type = /^FIX/i.test(plan.file) || /^FIX-/i.test(contractId) ? 'FIX' : 'FEAT';
-  const ids = nextIds(type, plan.parts.length);
+  const [source] = findContractIds(contractId);
+  if (!source) fail(`${contractId} no es un ID de contrato válido (FEAT-0001, FIX-UI-001)`);
+  const ids = nextIds(source.type, source.area, plan.parts.length);
 
   if (wantsJson) {
     console.log(JSON.stringify({ ...plan, needs_split: true, proposed_ids: ids }, null, 2));
@@ -1559,6 +1573,79 @@ function commandReview() {
 }
 
 // ---------------------------------------------------------------------------
+// Verify: the project's own commands decide, not the reporter (FEAT-0040)
+// ---------------------------------------------------------------------------
+
+function commandVerify() {
+  const contractId = positional[1];
+  if (!contractId) fail('falta el ID del contrato (sdd verify <ID>)');
+
+  const result = callTool('sdd_step_loop', { contract_id: contractId, item_id: 'all', verify: true }, 'verify', contractId);
+  if (result.error) fail(result.error);
+  const code = result.item_status === 'PASS' ? 0 : 1;
+
+  if (wantsJson) {
+    console.log(JSON.stringify(result, null, 2));
+    return code;
+  }
+  if (!result.runs) {
+    console.log(`No se pudo verificar ${contractId}: ${result.reason}`);
+    return code;
+  }
+  if (result.items.length === 0) {
+    console.log(`${contractId}: no hay ítems abiertos (${result.progress.done}/${result.progress.total}).`);
+    return code;
+  }
+
+  for (const run of result.runs) {
+    if (!run.command) {
+      console.log(`– ${run.layer}: sin comando configurado\n   agregalo en .sdd/config.json: "commands": { "${run.layer}": "tu comando" }`);
+      continue;
+    }
+    const revision = run.commit ? ` · commit ${run.commit}${run.dirty ? ' con cambios sin commitear' : ''}` : '';
+    console.log(`${run.passed ? '✅' : '❌'} ${run.layer}: ${run.command} · salida ${run.exit_code} · ${(run.duration_ms / 1000).toFixed(1)} s${revision}`);
+    if (!run.passed) console.log(run.output.split('\n').slice(-15).map(line => `   | ${line}`).join('\n'));
+  }
+
+  const name = item => (item.item === 'Main Flow' ? `Main Flow (${item.layer})` : item.item);
+  const closed = result.items.filter(item => item.status === '✅').map(name);
+  if (closed.length > 0) console.log(`\nCerrados (${closed.length}): ${closed.join(', ')}`);
+
+  const ran = new Set(result.runs.filter(run => run.passed).map(run => run.layer));
+  const unnamed = result.items.filter(item => item.status !== '✅' && ran.has(item.layer)).map(item => item.item);
+  if (unnamed.length > 0) {
+    console.log(`\nSiguen abiertos porque ningún título de test los nombra: ${unnamed.join(', ')}`);
+    console.log(`   el título tiene que incluir ${contractId} y el criterio, por ejemplo: "${contractId} ${unnamed.find(item => item !== 'Main Flow') || 'AC-001'}: …"`);
+  }
+  console.log(`\nAvance: ${result.progress.done}/${result.progress.total}`);
+  return code;
+}
+
+// ---------------------------------------------------------------------------
+// Watch: read-only progress panel (FEAT-0042)
+// ---------------------------------------------------------------------------
+
+function commandWatch() {
+  const { readState, render, startWatch, wantsColor, widthOf } = require('./watch.js');
+  const contractId = positional[1] || null;
+  if (contractId && !readContract(contractId)) fail(`contrato ${contractId} no encontrado en ${path.join(ROOT, 'contracts')}`);
+
+  if (wantsJson) {
+    console.log(JSON.stringify(readState(ROOT, contractId), null, 2));
+    return 0;
+  }
+  if (args.includes('--once') || !process.stdout.isTTY) {
+    console.log(render(readState(ROOT, contractId), { width: widthOf(process.stdout, process.env), color: wantsColor(process.stdout, process.env) }));
+    return 0;
+  }
+
+  const stop = startWatch(ROOT, contractId);
+  process.on('exit', stop);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
+  return undefined; // keeps running until a signal arrives
+}
+
+// ---------------------------------------------------------------------------
 // Dashboard: the same generator as the MCP tool
 // ---------------------------------------------------------------------------
 
@@ -1591,6 +1678,8 @@ const commands = {
   approve: commandApprove,
   sync: commandSync,
   loop: commandLoop,
+  verify: commandVerify,
+  watch: commandWatch,
   graph: commandGraph,
   split: commandSplit,
   reconcile: commandReconcile,
@@ -1617,4 +1706,5 @@ if (!Object.prototype.hasOwnProperty.call(commands, command)) {
   fail(`comando desconocido: ${command}\n\n${USAGE}`);
 }
 
-process.exit(commands[command]());
+const exitCode = commands[command]();
+if (exitCode !== undefined) process.exit(exitCode);

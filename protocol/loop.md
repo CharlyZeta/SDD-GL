@@ -52,7 +52,10 @@ Secuencia por ítem y capa:
 2. Escribir `⏳` en el Contract → **persistir en disco**
 3. Delegar al agente según la capa (`functional` → `tester`, `static`/`security`/`arch` → `verifier`)
 4. Si el agente retorna `BLOCKED` o `NOT_WRITABLE` → escalar de inmediato a Gate (ver sección Ambigüedad)
-5. Si la verificación pasa → escribir `✅` → **persistir en disco** → continuar
+5. Si la verificación pasa → escribir `✅` → **persistir en disco** → continuar.
+   Usar `sdd verify <ID>`: corre una vez el comando de cada capa y cierra todos los ítems que esa
+   corrida prueba. `sdd loop --pass --evidence` queda para lo que ningún comando cubre (por ejemplo,
+   una revisión visual) y se registra como declarado.
 6. Si la verificación falla:
    - Si es un hallazgo acotado (lint, tipado simple, assertion desfasada) → invocar `solve-agent` (máx. 3 intentos de reparación rápida).
    - Si es un fallo funcional complejo → invocar `coder-agent` para corregir implementación (máx. 3 intentos).

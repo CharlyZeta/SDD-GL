@@ -3,7 +3,7 @@
 ![SDD-GL Portada](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.7-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -411,9 +411,21 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 | `sdd split <ID>` | propone el corte de un contrato sobredimensionado (`--write` crea los borradores) |
 | `sdd reconcile <ID>` | reabre solo los ítems cuyo criterio cambió en el spec |
 | `sdd review` | heatmap de cobertura por contrato: qué BR/AC tienen test y cuáles quedan huérfanos (mismo corpus y regla que `sdd_audit_traceability` por MCP; lee `test_dirs` y `source_dirs` de `.sdd/config.json`) |
+| `sdd verify <ID>` | corre una vez el comando de cada capa y cierra los ítems que prueba; un AF, BR o AC necesita la suite en verde y un título de test que nombre el contrato y el criterio |
+| `sdd watch [ID]` | panel de avance en la terminal: ítems verificados, declarados y abiertos, intento en curso y si te necesita (`--once` lo imprime una vez) |
 | `sdd dashboard` | genera el dashboard local y privado en `.sdd/dashboard.html` |
 | `sdd sync` | verifica que cada agente exista en todos los adaptadores de plataforma |
 | `sdd report <ID>` | informe de ejecución: mapa, eventos de corrida, métricas y veredicto |
+
+### Verificado o declarado
+
+`sdd verify` toma cada comando de `SDD_LOOP_CMD_<CAPA>`, luego de `.sdd/config.json` y, en la capa funcional, usa `npm test` si el proyecto lo define:
+
+```json
+{ "commands": { "functional": "mvn -q test", "static": "npm run lint" } }
+```
+
+Cada ✅ dice de dónde viene. **Verificado**: SDD-GL corrió el comando y guardó su código de salida y el commit. **Declarado**: alguien lo reportó con `sdd loop --pass`. La tasa de primera pasada usa solo pasos verificados y, sin ellos, dice "sin datos". `sdd verify` prueba que la suite pasó y que un test nombra el criterio, no que el test sea bueno.
 
 Todos aceptan `--json` (para CI) y `--root <dir>`. Los códigos de salida son estables: `0` sin hallazgos, `1` con hallazgos, `2` error de uso. Los comandos de lectura nunca crean archivos en el proyecto.
 
@@ -790,7 +802,7 @@ Ciclo 3: AC-001 ✅, AC-002 ✅, AC-003 ✅ → Estado final: RESOLVED
 
 ### Limitaciones Conocidas
 * **Los borradores del split necesitan una persona**: `sdd split --write` crea los stubs con los criterios asignados, pero la User Story y el Main Flow de cada parte se escriben a mano antes de aprobar.
-* **La evidencia se verifica por presencia, no por veracidad**: un PASS sin evidencia se rechaza, pero el núcleo no puede comprobar que la evidencia sea la salida real del test nombrado.
+* **La evidencia declarada se controla por presencia, no por veracidad**: `sdd loop --pass` rechaza una evidencia vacía, pero no puede saber si es real. `sdd verify` corre el comando por su cuenta, y todas las vistas separan ambas.
 * **Los reintentos son protocolo, no código**: el límite de 3 intentos y el reintento guiado del reviewer están definidos en `protocol/loop.md`; el núcleo no cuenta intentos.
 * **La reconciliación es textual**: el hash cubre el texto normalizado del criterio, así que reformular una regla sin cambiar su significado también reabre el ítem.
 
@@ -811,7 +823,8 @@ sdd-gl/
 ├── CONSTITUTION.md          ← Leyes arquitectónicas y guardrails de seguridad.
 ├── LICENSE                  ← MIT.
 ├── bin/
-│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, graph, split, reconcile, review, dashboard, sync, doctor.
+│   ├── watch.js             ← Panel de avance en la terminal (solo lectura).
+│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, verify, watch, graph, split, reconcile, review, dashboard, sync, doctor.
 ├── docs/
 │   ├── index.html           ← Dashboard público del showcase (solo examples/, nunca los contratos privados).
 │   ├── INSTALACION.md       ← Instalación paso a paso por plataforma.

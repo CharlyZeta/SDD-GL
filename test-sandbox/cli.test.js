@@ -159,7 +159,7 @@ describe('CLI — status', () => {
 
     const resolved = data.contracts.find(contract => contract.id === 'FEAT-9403');
     assert.strictEqual(resolved.status, 'RESOLVED');
-    assert.deepStrictEqual(resolved.progress, { total: 3, done: 3 });
+    assert.deepStrictEqual(resolved.progress, { total: 3, done: 3, verified: 0, declared: 3 });
   });
 
   test('status on an empty project creates nothing', () => {

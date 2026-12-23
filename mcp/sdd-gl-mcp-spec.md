@@ -89,7 +89,7 @@ Genera el tablero de estado consolidado de todos los contratos del repositorio.
   - Resumen agrupado por `DRAFT (Gate)`, `APPROVED (Loop)` y `RESOLVED`.
 
 ### `sdd_get_metrics`
-Devuelve las First-Pass Quality Rates (FPQR), el promedio de reintentos y las tasas de éxito por capa.
+Devuelve la First-Pass Quality Rate (FPQR, solo sobre pasos verificados; `null` si no hay), los pasos por origen (`by_origin`), el promedio de reintentos y las tasas de éxito por capa.
 - **Parameters**: Ninguno.
 - **Returns**: métricas agregadas desde `.sdd/metrics.json` (con fallback a valores por defecto).
 
@@ -220,7 +220,9 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node ./mcp/server.js
 
 **Ninguna.** Sólo Node.js built-ins. Requiere **Node.js ≥ 18**.
 
-Con `verify: true`, `sdd_step_loop` ejecuta el comando de la capa (`SDD_LOOP_CMD_<CAPA>`). Si no
+Con `verify: true`, `sdd_step_loop` ejecuta el comando de la capa: `SDD_LOOP_CMD_<CAPA>`, luego
+`commands` en `.sdd/config.json` y, en la capa funcional, `npm test` si el proyecto lo define. Con
+`item_id: "all"` verifica todos los ítems abiertos corriendo cada comando una sola vez. Si no
 termina en 5 minutos se corta junto con sus procesos hijos y el ítem queda en FAIL. El límite se
 cambia con `SDD_LOOP_TIMEOUT_MS` (en milisegundos).
 

@@ -146,6 +146,10 @@ describe('FEAT-0037 — evidence is mandatory for PASS', () => {
     const { root, file } = project();
     const ok = path.join(root, 'ok.js');
     fs.writeFileSync(ok, 'console.log("verified");\n', 'utf8');
+    // FEAT-0040: the suite proves the criterion only when a test title names it.
+    fs.mkdirSync(path.join(root, 'test'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'test', 'x.test.js'), "test('FEAT-9371 BR-001: ok', () => {});\n", 'utf8');
+    delete process.env.SDD_LOOP_ACTIVE; // set when this suite runs inside sdd verify
     process.env.SDD_LOOP_CMD_FUNCTIONAL = `"${process.execPath}" "${ok}"`;
     try {
       const result = step(root, { verify: true });

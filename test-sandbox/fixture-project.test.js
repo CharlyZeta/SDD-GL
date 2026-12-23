@@ -124,7 +124,7 @@ describe('Fixture — loop and telemetry', () => {
 
     assert.ok(metrics.counters.steps_total >= 3);
     assert.strictEqual(metrics.counters.steps_fail, 1);
-    assert.ok(metrics.first_pass_quality_rate > 0 && metrics.first_pass_quality_rate < 100);
+    assert.strictEqual(metrics.first_pass_quality_rate, null, 'the fixture only declares results (FEAT-0041)');
     assert.ok(metrics.layer_success_rates.arch > 0);
   });
 });

@@ -27,6 +27,7 @@ function verify(script, limit) {
   const project = tempProject();
   project.write('contracts/FIX-0001.md', CONTRACT);
   project.write('check.js', script);
+  project.write('test/x.test.js', "test('FIX-0001 AC-001: ok', () => {});\n"); // names the criterion (FEAT-0040)
   const env = { ...process.env, SDD_PROJECT_ROOT: project.root, SDD_LOOP_CMD_FUNCTIONAL: `"${process.execPath}" check.js` };
   delete env.SDD_LOOP_ACTIVE;
   delete env.SDD_LOOP_TIMEOUT_MS;
