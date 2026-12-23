@@ -1,6 +1,6 @@
 {
   "name": "sdd-gl",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Spec-Driven Development with Gate/Loop protocol. Stack-agnostic process for features and fixes. Operates in Gate mode (human-controlled spec) and Loop mode (autonomous execution against inferred criteria). Supports Claude Code, Antigravity CLI, and Antigravity IDE.",
   "author": "Gerardo Maidana",
   "license": "MIT",
@@ -68,7 +68,7 @@
     },
     {
       "name": "sdd-dashboard",
-      "description": "Generates and updates the standalone Living Visual Dashboard (docs/index.html) with real-time First-Pass Quality metrics, multi-layer verification matrix, timeline, and interactive contract explorer",
+      "description": "Generates and updates the standalone Living Visual Dashboard (.sdd/dashboard.html) with real-time First-Pass Quality metrics, multi-layer verification matrix, timeline, and interactive contract explorer",
       "file": ".agents/skills/sdd-dashboard/SKILL.md",
       "also_as_command": ".claude/commands/sdd-dashboard.md"
     }

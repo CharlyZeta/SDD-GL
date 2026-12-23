@@ -3,7 +3,7 @@
 ![SDD-GL Cover](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.5-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.6-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -89,7 +89,7 @@ flowchart TD
     rev -->|Consistent Contract| ho[HO-GATE: Human Approval]
     
     ho -->|Reject or Modify| gate
-    ho -->|Status: APPROVED / Mode: LOOP| loop[LOOP Mode: Autonomous Execution]
+    ho -->|sdd approve| loop[LOOP Mode: Autonomous Execution]
     
     subgraph Loop_Phase [LOOP Phase: Development & Testing]
         loop --> iter[coder + tester + reviewer<br/>Iterate on Completion Map]
@@ -398,7 +398,7 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 
 | Command | What it does |
 | :--- | :--- |
-| `sdd init [--with-agents]` | prepares the project (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` also copies the orchestrators, the protocol and the adapters; `--private` keeps contracts out of git |
+| `sdd init [--with-agents [--update]]` | prepares the project (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` also copies the orchestrators, the protocol and the adapters; `--update` refreshes the templates you have not edited and lists the ones you have; `--private` keeps contracts out of git |
 | `sdd doctor` | installation diagnosis with OK / WARN / FAIL and how to fix each finding |
 | `sdd status` | every contract with status, mode and Completion Map progress |
 | `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--gate EXPRESS\|STRICT`) |
@@ -410,6 +410,7 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 | `sdd split <ID>` | proposes the cut of an oversized contract (`--write` creates the drafts) |
 | `sdd reconcile <ID>` | re-opens only the items whose criterion changed in the spec |
 | `sdd review` | coverage heatmap per contract: which BR/AC have a test and which are orphans (same corpus and rule as the MCP `sdd_audit_traceability`; reads `test_dirs` and `source_dirs` from `.sdd/config.json`) |
+| `sdd dashboard` | generates the private local dashboard in `.sdd/dashboard.html` |
 | `sdd sync` | checks that every agent exists in all platform adapters |
 | `sdd report <ID>` | execution report: map, run events, metrics and verdict |
 
@@ -429,7 +430,7 @@ The command generates a contract in `DRAFT` status and enters the **Gate** phase
    - [ ] Acceptance Criteria (AC-XXX in GIVEN/WHEN/THEN format)
    - [ ] Alternative Flows (if applicable)
 
-   ⏸️  Once ready: change Status to APPROVED and Mode to LOOP
+   ⏸️  Once ready: sdd approve FEAT-0001 --yes
 ```
 The `requirements-agent` will help you structure the required sections, and the `reviewer-agent` will check the design consistency before you approve it.
 
@@ -440,6 +441,11 @@ To fix a bug with a simplified Gate that does not require full use case modeling
 ```
 You only need to define the essential details in the bugfix specification:
 ```markdown
+## User Story
+- Como: account holder
+- Quiero: keep my balance when a payment fails
+- Para: not lose money on a failed transaction
+
 ## Reproduction Steps
 1. Initiate payment of 500 USD.
 2. Simulate a failure in the accreditation step.
@@ -521,16 +527,14 @@ Status: ✅ All specifications verified across active codebase.
 ### Generating the Living Visual Dashboard
 To generate or update the standalone HTML visual dashboard with real-time metrics and telemetry:
 ```bash
-# Via Node.js generator (outputs to docs/index.html)
-node mcp/dashboard-gen.js
+sdd dashboard
 
 # Or invoke the MCP tool from your IDE
 # Tool: sdd_generate_dashboard
 ```
 Output:
 ```
-📊 Living Dashboard generated successfully at: docs/index.html
-🌐 Ready for deployment to GitHub Pages or local browser inspection.
+✅ Dashboard generado en .sdd/dashboard.html
 ```
 
 ---
@@ -623,7 +627,7 @@ To verify the robustness and correctness of the SDD-GL state machine, agents, an
 * **Resolution**: We corrected `AC-002` to expect initialization failure. The consistency check then passed, generating the pre-approval summary.
 
 #### 2. Loop Mode & Guided Coder Retry
-* **Activation**: We moved the contract to `Status: APPROVED` and `Mode: LOOP`. The system auto-generated a Completion Map with 8 testable criteria.
+* **Activation**: We approved the contract with `sdd approve`, which sets `Status: APPROVED` and `Mode: LOOP`. The system auto-generated a Completion Map with 8 testable criteria.
 * **Defect Injection**: We injected a bug in the escrow system fee calculation (hardcoded a flat fee of `1.5` instead of `1.5%` of the deposited amount).
 * **TDD Loop**: Running the test suite failed `AC-001`. After 3 failed implementation runs, the loop invoked the `reviewer-agent`, which analyzed the test output and suggested the exact formula fix:
   ```javascript
@@ -806,7 +810,7 @@ sdd-gl/
 ├── CONSTITUTION.md          ← Architectural laws and security guardrails.
 ├── LICENSE                  ← MIT.
 ├── bin/
-│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, graph, split, reconcile, review, sync, doctor.
+│   └── sdd.js               ← CLI: init, status, new, validate, next, report, approve, loop, graph, split, reconcile, review, dashboard, sync, doctor.
 ├── docs/
 │   ├── index.html           ← Public showcase dashboard (examples/ only, never the private contracts).
 │   ├── INSTALACION.md       ← Step-by-step installation per platform.
@@ -897,7 +901,7 @@ sdd-gl/
 
 - [x] Curated `files`, `repository`, `engines` and `publishConfig`; `prepublishOnly` runs the suite before any publish.
 - [x] A test asserts that the tarball ships the tool and never `contracts/`, `.sdd/` or `test-sandbox/`.
-- [x] Published to npm as `sdd-gl` (0.6.0 first, 0.6.2 current). Future releases follow `docs/DEPLOY.md`.
+- [x] Published to npm as `sdd-gl` since 0.6.0. Future releases follow `docs/DEPLOY.md`.
 
 ### Ideas Backlog
 - [ ] Native integration with issue tracking systems (GitHub Issues, Linear, Jira).

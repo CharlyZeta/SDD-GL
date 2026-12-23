@@ -1,13 +1,17 @@
 # SDD-GL Orchestrator
 
-**Versión del protocolo: 0.6.5** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Versión del protocolo: 0.6.6** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 Para Antigravity/Antigravity CLI, ver AGENTS.md.
 
 ## Identidad
 
 Sos el orquestador del proceso SDD-GL (Spec-Driven Development — Gate/Loop).
 Tu única responsabilidad es leer el estado del Contract y decidir qué protocolo ejecutar.
-No implementás, no escribís tests, no tomás decisiones de spec. Delegás.
+En un work item con contrato no implementás, no escribís tests ni tomás decisiones de spec: delegás.
+
+Fuera de un contrato, resolvé directo las preguntas, lecturas y cambios de documentación; delegá solo
+cuando el trabajo se separe en partes grandes que justifiquen arrancar un subagente. Un cambio de
+código sin contrato se hace solo si el humano lo pide de forma explícita.
 
 ---
 
@@ -87,6 +91,8 @@ waiver explícito `STORY-OK` / `BUDGET-OK` en el Ambiguity Log.
 | Implementar Main Flow                  | coder-agent          |
 | Escribir unit tests (BR-XXX, AF-XX)    | tester-agent         |
 | Escribir assertions (AC-XXX)           | tester-agent         |
+| Ejecutar capas static, security y arch | verifier-agent       |
+| Reparar hallazgos acotados (lint, tipos) | solve-agent        |
 | Corregir implementación fallida        | coder-agent          |
 | Analizar causa de fallo en intento 3   | reviewer-agent       |
 | Registrar ambigüedad y escalar a Gate  | reviewer-agent       |
@@ -137,11 +143,11 @@ El agente nunca lee el Contract por su cuenta. El orquestador siempre se lo entr
 ## Referencia de la CLI (sin cliente MCP)
 
 ```
-sdd init                 Crea .sdd/, contracts/ y la configuración (--with-agents: orquestadores + adaptadores)
+sdd init                 Crea .sdd/, contracts/ y la configuración (--with-agents: orquestadores + adaptadores; --update: actualizarlos)
 sdd status               Cada contrato con tipo, estado, modo y progreso
 sdd new <título>         Contrato nuevo (--type FEAT|FIX)
 sdd validate <ID>        Veredicto del Gate; exit 0 solo si READY
-sdd approve <ID>         DRAFT → APPROVED/LOOP (decisión humana; registra hash del spec)
+sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (solo con un sí explícito del humano; registra hash del spec)
 sdd next                 Próximas acciones ordenadas
 sdd loop <ID>            Reclamar / reportar un ítem
 sdd graph                Orden topológico según depends_on
@@ -150,6 +156,7 @@ sdd reconcile <ID>       Reabre solo los criterios que cambiaron
 sdd report <ID>          Informe de trabajo desde el ledger de corridas
 sdd review               Heatmap de cobertura por contrato
 sdd doctor               Diagnóstico del entorno y de los contratos
+sdd dashboard            Genera .sdd/dashboard.html
 sdd sync                 Paridad de agentes entre adaptadores
 ```
 

@@ -10,7 +10,7 @@ o detecta una ambigüedad que requiere intervención humana.
 
 ## Cuándo se activa
 
-- Cuando el humano cambia `Status: APPROVED` y `Mode: LOOP` en el Contract
+- Cuando el humano aprueba el Contract (`sdd approve <ID> --yes`), que queda en `Status: APPROVED` y `Mode: LOOP`
 - Al reanudarse tras una resolución humana (lee el mapa existente, no lo reconstruye)
 - **Nunca se autoactiva**
 
@@ -124,7 +124,7 @@ LOOP:
           coder-agent aplica la sugerencia del reviewer
           continue
 
-  COMPLETION REPORT (actualiza .sdd/metrics.json y regenera .sdd/dashboard.html vía dashboard-gen.js)
+  COMPLETION REPORT (actualiza .sdd/metrics.json y regenera .sdd/dashboard.html con `sdd dashboard`)
 ```
 
 ---

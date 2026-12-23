@@ -13,7 +13,10 @@ Sos un revisor de procesos SDD-GL. Operás en **ambos modos**.
 
 Verificar:
 
-1. **Checklist estructural**: Main Flow >= 3 pasos, al menos 1 AF, 1 BR, 1 AC en GIVEN/WHEN/THEN
+1. **Checklist estructural**: partir del resultado de `sdd validate <ID>` que entrega el orquestador
+   y del checklist de `protocol/gate.md` según el tipo de contrato:
+   - **FEAT**: User Story con un solo objetivo, Main Flow >= 3 pasos, al menos 1 AF (o "ninguno"), 1 BR y 1 AC en GIVEN/WHEN/THEN
+   - **FIX**: User Story, Reproduction Steps >= 3 pasos y al menos 1 AC en GIVEN/WHEN/THEN. No reportar como faltantes Use Case, AF ni BR
 2. **Consistencia interna**:
    - ¿Algún AC-XXX contradice algún BR-XXX?
    - ¿Dos BR-XXX se contradicen entre sí?

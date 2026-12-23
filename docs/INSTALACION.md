@@ -148,7 +148,8 @@ npx sdd validate "$CONTRACT_ID" || exit 1
 Después de tener el servidor funcionando (contratos creados, métricas agregadas), generá tu dashboard **local**:
 
 ```bash
-node mcp/dashboard-gen.js      # equivale a: npm run dashboard
+sdd dashboard                  # en cualquier proyecto
+node mcp/dashboard-gen.js      # dentro del repo de SDD-GL (npm run dashboard)
 ```
 
 **Salida:** `.sdd/dashboard.html` (privado, fuera de `docs/`). El generador lee:

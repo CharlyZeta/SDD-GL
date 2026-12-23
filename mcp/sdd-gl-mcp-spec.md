@@ -98,7 +98,7 @@ Audita la trazabilidad entre contratos y código base activo (specs huérfanas v
 - **Returns**: mapa de trazabilidad por contrato.
 
 ### `sdd_generate_dashboard`
-Compila la telemetría del proyecto y genera el Living Visual Dashboard en `docs/index.html`.
+Compila la telemetría del proyecto y genera el Living Visual Dashboard en `.sdd/dashboard.html`.
 - **Parameters**: Ninguno.
 - **Returns**: `success`, `path`, `total_contracts`, `resolved_count`, `last_updated`.
 
@@ -235,12 +235,16 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node ./mcp/server.js
 Generación del dashboard:
 
 ```bash
-# Desde la raíz del proyecto (usa SDD_PROJECT_ROOT o el cwd)
+# En cualquier proyecto con sdd-gl instalado
+sdd dashboard
+
+# Dentro del repositorio de SDD-GL (usa SDD_PROJECT_ROOT o el cwd)
 node mcp/dashboard-gen.js
 ```
 
-Salida: `docs/index.html`. El generador lee `contracts/`, `.sdd/metrics.json` y `.sdd/runs/`,
-y no sobrescribe nada fuera de `docs/index.html`.
+Salida: `.sdd/dashboard.html`. El generador lee `contracts/`, `.sdd/metrics.json` y `.sdd/runs/`,
+y no escribe nada más. Con `--public` (solo en el repositorio de SDD-GL) genera el showcase en
+`docs/index.html` a partir de `examples/contracts/`.
 
 ### 4.3 Skill de instalación (`npm install`)
 

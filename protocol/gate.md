@@ -108,7 +108,7 @@ Criterios que inferirá el Loop:
 
 ⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
 
-⏸️  HO-GATE: cambia Status: APPROVED y Mode: LOOP para iniciar el Loop.
+⏸️  HO-GATE: si aprobás, sdd approve [ID] --yes inicia el Loop.
 ```
 
 #### Para FIX-XXXX:
@@ -129,8 +129,16 @@ Criterios que inferirá el Loop:
 
 ⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
 
-⏸️  HO-GATE: cambia Status: APPROVED y Mode: LOOP para iniciar el Loop.
+⏸️  HO-GATE: si aprobás, sdd approve [ID] --yes inicia el Loop.
 ```
+
+### Paso 5 — Aprobación (HO-Gate)
+
+La aprobación es una decisión humana. Se registra con `sdd approve <ID> --yes`, que guarda quién
+aprobó, cuándo y la huella de la spec: si la spec cambia después, el Loop se detiene y vuelve a
+Gate. El agente ejecuta ese comando solo con un sí explícito del humano para ese contrato.
+Editar `Status` y `Mode` a mano sigue funcionando, pero no deja huella y el Loop no puede
+detectar cambios posteriores.
 
 ---
 

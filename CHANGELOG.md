@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.6.6] — 2026-12-23
+
+### Fixed
+
+- **`sdd approve` blocked contracts nobody had edited**: without a `# Gate-Mode:` line, approving also removed the blank line after `# Mode:`, so the spec fingerprint no longer matched and the first `sdd loop` answered "La spec cambió después de aprobarse". Regression from 0.6.5. A contract already blocked by it only needs its `SPEC` entry resolved and a new `sdd approve`.
+- **`/sdd-feature` and `/sdd-fix` created contracts the Gate rejects** (`STORY_MISSING`) and numbered them by counting files. Commands and skills now create through `sdd new` / `sdd_create_contract`, the only source of templates.
+- **`sdd new --type FIX` used the FEAT template**. It now has Reproduction Steps, Current Behavior and Expected Behavior, and no Use Case.
+- **The dashboard instructions pointed to a script consumer projects do not have**. Local output is `.sdd/dashboard.html` everywhere, no empty `docs/` folder is left behind, and the generator no longer prints on the MCP server's stdout.
+- **Agent templates contradicted the protocol** on both platforms: `verifier-agent` reports a finding category instead of delegating, `reviewer-agent` has separate FEAT and FIX checklists, `requirements-agent` and `sdd-gate` honour EXPRESS, and the Loop tables name `verifier-agent` and `solve-agent`.
+- **`CLAUDE.md` / `AGENTS.md`** forbade implementing in every session; the rule now applies within a work item that has a contract.
+- **`sdd-status`** relies on `sdd status` instead of reading every `.md` in `contracts/`.
+
+### Added
+
+- **`sdd init --with-agents --update`** refreshes the templates you have not edited, adds the missing ones and lists the customised ones without touching them. Untouched 0.6.5 templates are recognised by fingerprint; later installs are recorded in `.sdd/scaffold.json`.
+- **`sdd doctor`** compares every template, not only the version in the orchestrators.
+- **`sdd dashboard`** generates the local dashboard without an MCP client.
+
+### Changed
+
+- Approval texts recommend `sdd approve <ID> --yes`, run by an agent only after an explicit human yes. Editing `Status` and `Mode` by hand still works but leaves no fingerprint.
+
+### Upgrading
+
+- Existing projects: update the package and run `sdd init --with-agents --update`.
+
+### Tests
+
+- 5 new suites (31 tests): `fix-0010` … `fix-0013`, `feat-0038`.
+
 ## [0.6.5] — 2026-11-27
 
 ### Fixed — the HO-Gate and the Loop enforce what the protocol promised

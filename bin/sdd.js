@@ -74,7 +74,7 @@ const USAGE = `SDD-GL CLI
   sdd <comando> [opciones]
 
 Comandos:
-  init                   Prepara el proyecto (.sdd/config.json, contracts/, CONSTITUTION.md)
+  init                   Prepara el proyecto (--with-agents: orquestadores y adaptadores; --update: actualizarlos)
   status                 Estado de todos los contratos y progreso del mapa
   new "<título>"         Crea un contrato nuevo (--type FEAT|FIX, --gate EXPRESS|STRICT)
   validate <ID>          Validación de Gate (checklist + contradicciones)
@@ -86,6 +86,7 @@ Comandos:
   split <ID>             Propone el corte de un contrato sobredimensionado (--write crea borradores)
   reconcile <ID>         Reinicia solo los ítems cuyo criterio cambió en el spec
   review                 Cobertura BR/AC por contrato (heatmap sobre el corpus de tests)
+  dashboard              Genera el dashboard local (.sdd/dashboard.html)
   sync                   Verifica que cada agente exista en todas las plataformas
   doctor                 Diagnóstico de la instalación
 
@@ -304,7 +305,7 @@ function commandValidate() {
     for (const contradiction of result.contradictions) console.log(`  - ${contradiction.reason}`);
   }
   if (result.status === 'READY_FOR_APPROVAL') {
-    console.log('\nSiguiente paso: aprobar el contrato (Status: APPROVED + Mode: LOOP).');
+    console.log('\nSiguiente paso: si el humano aprueba, sdd approve ' + contractId + ' --yes');
   }
 
   return result.status === 'READY_FOR_APPROVAL' ? 0 : 1;
@@ -512,6 +513,16 @@ const CONSTITUTION_TEMPLATE = `# Constitución del proyecto
 `;
 
 function commandInit() {
+  const withAgents = args.includes('--with-agents') || args.includes('--with-orchestrators');
+
+  // Updating touches the templates and their registry, nothing else in the project.
+  if (args.includes('--update')) {
+    if (!withAgents) fail('--update actualiza las plantillas: usá sdd init --with-agents --update');
+    fs.mkdirSync(path.join(ROOT, '.sdd'), { recursive: true });
+    printUpdate(updateTemplates());
+    return 0;
+  }
+
   const created = [];
   const skipped = [];
 
@@ -557,8 +568,9 @@ function commandInit() {
     }
   }
 
-  if (args.includes('--with-agents') || args.includes('--with-orchestrators')) {
+  if (withAgents) {
     scaffoldAgentAssets(created, skipped);
+    writeRegistry();
   }
 
   if (wantsJson) {
@@ -583,6 +595,115 @@ const SCAFFOLD_ASSETS = [
   { path: '.claude/agents', kind: 'dir' },
   { path: '.claude/commands', kind: 'dir' }
 ];
+
+// Templates of published releases, so a project scaffolded before the registry
+// existed can still tell an untouched file from a customised one (FEAT-0038).
+const KNOWN_TEMPLATES = require('./template-hashes.json');
+const PACKAGE_ROOT = path.resolve(__dirname, '..');
+
+function templateHash(text) {
+  return require('node:crypto').createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+}
+
+function listTemplates() {
+  const templates = [];
+  const walk = relative => {
+    const full = path.join(PACKAGE_ROOT, relative);
+    if (!fs.existsSync(full)) return;
+    if (fs.statSync(full).isDirectory()) {
+      for (const entry of fs.readdirSync(full).sort()) walk(`${relative}/${entry}`);
+    } else {
+      templates.push(relative);
+    }
+  };
+  for (const asset of SCAFFOLD_ASSETS) walk(asset.path);
+  return templates;
+}
+
+function registryPath() {
+  return path.join(ROOT, '.sdd', 'scaffold.json');
+}
+
+function readRegistry() {
+  try {
+    const registry = JSON.parse(fs.readFileSync(registryPath(), 'utf8'));
+    return registry && registry.files ? registry : { files: {} };
+  } catch (error) {
+    // Missing or unreadable: unknown files count as customised, never as ours.
+    return { files: {} };
+  }
+}
+
+// current: same as the package · outdated: an untouched older template ·
+// modified: matches no known release, so it belongs to the user · missing
+function compareTemplates() {
+  const registry = readRegistry();
+  return listTemplates().map(relative => {
+    const target = path.join(ROOT, relative);
+    const source = fs.readFileSync(path.join(PACKAGE_ROOT, relative), 'utf8');
+    const hash = templateHash(source);
+    if (!fs.existsSync(target)) return { path: relative, status: 'missing', source, hash };
+
+    const local = templateHash(fs.readFileSync(target, 'utf8'));
+    if (local === hash) return { path: relative, status: 'current', source, hash };
+
+    const recorded = registry.files[relative];
+    const known = (recorded && recorded.hash === local) ||
+      Object.values(KNOWN_TEMPLATES).some(files => files[relative] === local);
+    return { path: relative, status: known ? 'outdated' : 'modified', source, hash };
+  });
+}
+
+// Records the version and fingerprint of every template that matches the package.
+function writeRegistry() {
+  const version = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).version;
+  const registry = readRegistry();
+  const files = { ...registry.files };
+  for (const template of compareTemplates()) {
+    const recorded = files[template.path];
+    if (template.status !== 'current' || (recorded && recorded.hash === template.hash)) continue;
+    files[template.path] = { version, hash: template.hash };
+  }
+  const next = `${JSON.stringify({ files }, null, 2)}\n`;
+  if (!fs.existsSync(registryPath()) || fs.readFileSync(registryPath(), 'utf8') !== next) {
+    fs.writeFileSync(registryPath(), next, 'utf8');
+  }
+}
+
+function updateTemplates() {
+  const report = { updated: [], added: [], modified: [], current: 0 };
+  for (const template of compareTemplates()) {
+    if (template.status === 'current') {
+      report.current += 1;
+      continue;
+    }
+    if (template.status === 'modified') {
+      report.modified.push(template.path);
+      continue;
+    }
+    const target = path.join(ROOT, template.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, template.source, 'utf8');
+    report[template.status === 'missing' ? 'added' : 'updated'].push(template.path);
+  }
+  writeRegistry();
+  return report;
+}
+
+function printUpdate(report) {
+  if (wantsJson) {
+    console.log(JSON.stringify({ root: ROOT, ...report }, null, 2));
+    return;
+  }
+  report.updated.forEach(item => console.log(`  ↑ ${item}`));
+  report.added.forEach(item => console.log(`  + ${item}`));
+  if (report.updated.length + report.added.length === 0) console.log('Sin plantillas para actualizar.');
+  else console.log(`\n${report.updated.length} actualizada(s) · ${report.added.length} agregada(s) · ${report.current} al día`);
+  if (report.modified.length > 0) {
+    console.log('\nCon cambios locales, sin tocar (revisar a mano):');
+    report.modified.forEach(item => console.log(`  ! ${item}`));
+  }
+}
 
 // Project-relative path with forward slashes, so the output reads the same on every OS.
 function displayPath(target) {
@@ -692,9 +813,21 @@ function commandDoctor() {
     });
 
     if (outdated.length > 0) {
-      add('orquestadores', 'WARN', `${outdated.join(', ')} no declara ${packageVersion} — sdd init --with-agents`);
+      add('orquestadores', 'WARN', `${outdated.join(', ')} no declara ${packageVersion} — sdd init --with-agents --update`);
     } else {
       add('orquestadores', 'OK', `al día con el paquete (${packageVersion})`);
+    }
+  }
+
+  const templates = compareTemplates();
+  if (templates.some(template => template.status !== 'missing')) {
+    const outdated = templates.filter(template => template.status === 'outdated').map(template => template.path);
+    const modified = templates.filter(template => template.status === 'modified').map(template => template.path);
+    const local = modified.length > 0 ? ` · con cambios locales: ${modified.join(', ')}` : '';
+    if (outdated.length > 0) {
+      add('plantillas', 'WARN', `desactualizadas: ${outdated.join(', ')} — sdd init --with-agents --update${local}`);
+    } else {
+      add('plantillas', 'OK', `sin plantillas desactualizadas${local}`);
     }
   }
 
@@ -779,8 +912,10 @@ function commandApprove() {
   })();
 
   let text = source.text
-    .replace(/^#\s*Status:\s*DRAFT\s*$/m, '# Status: APPROVED')
-    .replace(/^#\s*Mode:\s*GATE\s*$/m, '# Mode: LOOP')
+    // `[ \t]*$`, not `\s*$`: the latter also eats the blank line below and changes
+    // the fingerprint of a spec nobody edited (FIX-0010).
+    .replace(/^#[ \t]*Status:[ \t]*DRAFT[ \t]*$/m, '# Status: APPROVED')
+    .replace(/^#[ \t]*Mode:[ \t]*GATE[ \t]*$/m, '# Mode: LOOP')
     .replace(/^#\s*Approved-(By|At|Hash|Hash-Format):.*$\r?\n?/gm, '');
 
   const header = [
@@ -1415,6 +1550,19 @@ function commandReview() {
 }
 
 // ---------------------------------------------------------------------------
+// Dashboard: the same generator as the MCP tool
+// ---------------------------------------------------------------------------
+
+function commandDashboard() {
+  const result = callTool('sdd_generate_dashboard', {}, 'dashboard');
+  if (result.error) fail(result.error);
+
+  if (wantsJson) console.log(JSON.stringify(result, null, 2));
+  else console.log(`✅ Dashboard generado en ${displayPath(result.path)}`);
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch
 // ---------------------------------------------------------------------------
 
@@ -1438,6 +1586,7 @@ const commands = {
   split: commandSplit,
   reconcile: commandReconcile,
   review: commandReview,
+  dashboard: commandDashboard,
   init: commandInit,
   doctor: commandDoctor,
   tools: () => {

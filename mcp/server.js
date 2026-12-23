@@ -1235,10 +1235,87 @@ const TOOLS = [
   },
   {
     name: 'sdd_generate_dashboard',
-    description: 'Compiles project telemetry and generates the Living Visual Dashboard in docs/index.html.',
+    description: 'Compiles project telemetry and generates the Living Visual Dashboard in .sdd/dashboard.html.',
     inputSchema: { type: 'object', properties: {} }
   }
 ];
+
+// Spec body of a new contract. This is the only template: `sdd new`, the MCP tool,
+// the slash commands and the skills all go through it (FIX-0011).
+function contractBody(type, args) {
+  const intent = args.intent || '[completar: qué problema resuelve]';
+  const story = `## User Story
+- Como: [quién]
+- Quiero: [un solo objetivo]
+- Para: [beneficio esperado]`;
+  const closing = `## Inferred Assumptions
+- [x] Ninguno
+
+## Ambiguity Log
+- [x] Ninguno
+
+## Completion Map
+# (generado por el Loop al transicionar a Mode: LOOP)
+`;
+
+  if (type === 'FIX') {
+    return `## Intent
+${intent}
+
+${story}
+
+## Reproduction Steps
+1. [completar: estado inicial]
+2. [completar: acción que dispara el bug]
+3. [completar: dónde se observa]
+
+## Current Behavior
+[completar: qué pasa hoy]
+
+## Expected Behavior
+[completar: qué debería pasar]
+
+## Business Rules
+<!-- Opcional: solo si el bug involucra una regla de negocio. -->
+
+## Acceptance Criteria
+- AC-001: GIVEN [context] WHEN [action] THEN [expected result]
+<!-- El test de AC-001 tiene que fallar hoy y pasar después del fix. -->
+
+## Entities Affected
+- [Entity]: [relevant attributes]
+
+${closing}`;
+  }
+
+  return `## Intent
+${intent}
+
+${story}
+
+## Use Case
+**Actor:** Developer
+**Goal:** ${args.title}
+
+### Main Flow
+1. Step 1
+2. Step 2
+3. Step 3
+
+### Alternative Flows
+- AF-01: [condition] -> [result]
+
+## Business Rules
+- BR-001: [Verifiable invariant]
+
+## Acceptance Criteria
+- AC-001: GIVEN [context] WHEN [action] THEN [expected result]
+
+## Entities Affected
+- [Entity]: [relevant attributes]
+
+${closing}`;
+}
 
 // Tool handlers
 // Every invocation is counted locally (FEAT-0008). Telemetry is best-effort: a broken
@@ -1279,44 +1356,7 @@ function dispatchToolCall(name, args) {
 # Mode: GATE
 # Gate-Mode: ${gateMode}
 
-## Intent
-${args.intent || '[Inferred from user description]'}
-
-## User Story
-- Como: [quién]
-- Quiero: [un solo objetivo]
-- Para: [beneficio esperado]
-
-## Use Case
-**Actor:** Developer
-**Goal:** ${args.title}
-
-### Main Flow
-1. Step 1
-2. Step 2
-3. Step 3
-
-### Alternative Flows
-- AF-01: [condition] -> [result]
-
-## Business Rules
-- BR-001: [Verifiable invariant]
-
-## Acceptance Criteria
-- AC-001: GIVEN [context] WHEN [action] THEN [expected result]
-
-## Entities Affected
-- [Entity]: [relevant attributes]
-
-## Inferred Assumptions
-- [x] Ninguno
-
-## Ambiguity Log
-- [x] Ninguno
-
-## Completion Map
-# (generado por el Loop al transicionar a Mode: LOOP)
-`;
+${contractBody(type, args)}`;
       writeContractText(filepath, content);
       return { success: true, contract_id: id, path: filepath, gate_mode: gateMode };
     }
@@ -1736,10 +1776,11 @@ ${evidence}
         itemMarked = true;
       }
 
-      // Transition back to DRAFT / GATE (header lines only).
+      // Transition back to DRAFT / GATE (header lines only; `\s*$` would also eat
+      // the blank line below — FIX-0010).
       text = text
-        .replace(/^# Status:\s*APPROVED\s*$/m, '# Status: DRAFT')
-        .replace(/^# Mode:\s*LOOP\s*$/m, '# Mode: GATE');
+        .replace(/^# Status:[ \t]*APPROVED[ \t]*$/m, '# Status: DRAFT')
+        .replace(/^# Mode:[ \t]*LOOP[ \t]*$/m, '# Mode: GATE');
 
       // Append the blocker to the Ambiguity Log without destroying existing entries.
       const entry = `- [ ] ${itemId}: ${args.reason}`;

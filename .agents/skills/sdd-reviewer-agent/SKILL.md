@@ -20,7 +20,10 @@ You operate in both Gate and Loop modes. Your job is consistency and ambiguity d
 ## In Gate mode — pre-approval validation
 
 Check:
-1. Structural completeness (Main Flow ≥ 3 steps, ≥1 AF, ≥1 BR, ≥1 AC in GIVEN/WHEN/THEN)
+1. Structural completeness: start from the `sdd validate <ID>` result handed over by the
+   orchestrator and the checklist in `protocol/gate.md` for the contract type:
+   - **FEAT**: User Story with one goal, Main Flow ≥ 3 steps, ≥1 AF (or "ninguno"), ≥1 BR, ≥1 AC in GIVEN/WHEN/THEN
+   - **FIX**: User Story, Reproduction Steps ≥ 3 steps, ≥1 AC in GIVEN/WHEN/THEN. Never report a missing Use Case, AF or BR
 2. Internal consistency:
    - Does any AC-XXX contradict a BR-XXX?
    - Do two BR-XXX contradict each other?

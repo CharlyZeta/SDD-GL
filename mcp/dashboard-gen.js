@@ -87,9 +87,6 @@ function generateDashboard(customRoot, options = {}) {
   const METRICS_FILE = path.join(PROJECT_ROOT, '.sdd', 'metrics.json');
   const RUNS_DIR = path.join(PROJECT_ROOT, '.sdd', 'runs');
 
-  if (!fs.existsSync(DOCS_DIR)) {
-    fs.mkdirSync(DOCS_DIR, { recursive: true });
-  }
   if (!fs.existsSync(path.dirname(OUTPUT_FILE))) {
     fs.mkdirSync(path.dirname(OUTPUT_FILE), { recursive: true });
   }
@@ -994,7 +991,6 @@ function generateDashboard(customRoot, options = {}) {
 
   const outputPath = OUTPUT_FILE;
   fs.writeFileSync(outputPath, htmlContent, 'utf8');
-  console.log(`✅ [Dashboard Generator] Dashboard generado exitosamente en: ${outputPath}`);
   return {
     success: true,
     path: outputPath,
@@ -1010,7 +1006,9 @@ function generateDashboard(customRoot, options = {}) {
 
 if (require.main === module) {
   const asPublic = process.argv.includes('--public') || process.env.SDD_DASHBOARD_SCOPE === 'public';
-  generateDashboard(undefined, { publicShowcase: asPublic });
+  // Only the script prints: inside the MCP server stdout is the JSON-RPC channel.
+  const result = generateDashboard(undefined, { publicShowcase: asPublic });
+  console.log(`✅ [Dashboard Generator] Dashboard generado exitosamente en: ${result.path}`);
 }
 
 module.exports = { generateDashboard };
