@@ -3,7 +3,7 @@
 ![SDD-GL Cover](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.6-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.7-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -401,7 +401,7 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 | `sdd init [--with-agents [--update]]` | prepares the project (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` also copies the orchestrators, the protocol and the adapters; `--update` refreshes the templates you have not edited and lists the ones you have; `--private` keeps contracts out of git |
 | `sdd doctor` | installation diagnosis with OK / WARN / FAIL and how to fix each finding |
 | `sdd status` | every contract with status, mode and Completion Map progress |
-| `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--gate EXPRESS\|STRICT`) |
+| `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--area UI` for `FIX-UI-001`, `--gate EXPRESS\|STRICT`) |
 | `sdd validate <ID>` | Gate checklist + BR↔AC contradictions + atomicity (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | what to do now, honouring `depends_on` |
 | `sdd loop <ID>` | claims the next item and hands its context to the agent (`--pass`/`--fail`/`--blocked` to report); `--pass` requires `--evidence` with the real output, and `--blocked` without `--item` blocks the item in progress |
@@ -830,6 +830,8 @@ sdd-gl/
 │   ├── package.json
 │   ├── server.js            ← JSON-RPC server, 8 tools, local quality and usage ledgers.
 │   ├── dashboard-gen.js     ← Dashboard generator (local and public showcase modes).
+│   ├── dashboard-ui.js      ← Dashboard styles, icons, charts and escaping (no network, no scripts).
+│   ├── run-command.js       ← Runs verification commands with a time limit.
 │   └── sdd-gl-mcp-spec.md   ← Tool schemas and per-client configuration.
 ├── assets/
 │   ├── sdd-gl-cover.png

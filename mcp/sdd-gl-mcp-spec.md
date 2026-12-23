@@ -51,6 +51,7 @@ Crea un nuevo archivo de contrato en `contracts/` con el ID correlativo siguient
 - **Parameters**:
   - `title` (string, required): Título o descripción corta del work item.
   - `type` (string, enum: `["FEAT", "FIX"]`, required): Tipo de contrato.
+  - `area` (string, optional): Área con numeración propia; `UI` crea `FIX-UI-001`.
   - `gate_mode` (string, enum: `["EXPRESS", "STRICT"]`, optional): Nivel de gobernanza (por defecto `EXPRESS` para FIX y `STRICT` para FEAT).
   - `intent` (string, optional): Descripción del problema y objetivo.
 - **Returns**: `success`, `contract_id`, `path`, `gate_mode`.
@@ -219,18 +220,15 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node ./mcp/server.js
 
 **Ninguna.** Sólo Node.js built-ins. Requiere **Node.js ≥ 18**.
 
+Con `verify: true`, `sdd_step_loop` ejecuta el comando de la capa (`SDD_LOOP_CMD_<CAPA>`). Si no
+termina en 5 minutos se corta junto con sus procesos hijos y el ítem queda en FAIL. El límite se
+cambia con `SDD_LOOP_TIMEOUT_MS` (en milisegundos).
+
 ### 4.2 Dashboard (`mcp/dashboard-gen.js`)
 
-**Ninguna dependencia npm.** El HTML generado carga sus librerías por CDN en tiempo de ejecución:
-
-| Librería | Origen | Uso |
-|---|---|---|
-| Tailwind CSS | `https://cdn.tailwindcss.com` | Estilos y layout |
-| Chart.js | `https://cdn.jsdelivr.net/npm/chart.js` | Gráficos |
-| Lucide | `https://unpkg.com/lucide@latest` | Iconos SVG |
-
-> El dashboard requiere **conexión a internet** para renderizar los gráficos. El resto del
-> framework (protocolo, contratos, MCP server) funciona **offline**.
+**Ninguna.** El HTML incluye sus estilos, íconos y gráficos (`mcp/dashboard-ui.js`), no ejecuta
+JavaScript y no pide nada a otros servidores: funciona **offline**. Todo texto que sale del proyecto
+se escapa antes de insertarse.
 
 Generación del dashboard:
 

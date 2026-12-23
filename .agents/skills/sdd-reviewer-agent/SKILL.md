@@ -28,6 +28,7 @@ Check:
    - Does any AC-XXX contradict a BR-XXX?
    - Do two BR-XXX contradict each other?
    - Does any AC-XXX reference data sources not defined in the Contract?
+   - Does any AC-XXX rely on a tacit assumption, one not recorded as AS-XX? → record it as `- [ ] AS-XX` in Inferred Assumptions
 3. Ambiguity Log: any unresolved `- [ ]` items?
 
 If problems found → write to Ambiguity Log:

@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { escapeHtml, escapeData, icon, donut, bars, CSS } = require('./dashboard-ui.js');
 
 function getProjectRoot(customRoot) {
   if (customRoot) return customRoot;
@@ -64,7 +65,7 @@ function buildActivitySeries(sessionLog) {
     if (!session || !session.started_at) continue;
     const key = String(session.started_at).slice(0, 10);
     const bucket = index.get(key);
-    if (bucket) bucket.value += session.calls || 0;
+    if (bucket) bucket.value += Number(session.calls) || 0;
   }
 
   return days;
@@ -227,6 +228,14 @@ function generateDashboard(customRoot, options = {}) {
   // With no recorded telemetry the panel must say "sin datos" instead of 0% (no invented numbers).
   const metricsHasData = metricsSource === '.sdd/metrics.json' && Boolean(metrics.last_updated);
 
+  // FIX-0014 BR-001: the template below only sees escaped data. Anything read from the
+  // project and used in the page must go through here.
+  contracts = escapeData(contracts);
+  usage = escapeData(usage);
+  metrics = escapeData(metrics);
+  usageSource = escapeHtml(usageSource);
+  metricsSource = escapeHtml(metricsSource);
+
   const resolvedCount = contracts.filter(c => c.status === 'RESOLVED').length;
   const inProgressCount = contracts.filter(c => c.status === 'APPROVED').length;
   const draftCount = contracts.filter(c => c.status === 'DRAFT').length;
@@ -252,10 +261,10 @@ function generateDashboard(customRoot, options = {}) {
   const formatLayerRate = value => (metricsHasData ? formatRate(value) : '—');
 
   // Per-project usage view: identity, activity trend and session averages.
-  const identity = getProjectIdentity(PROJECT_ROOT);
+  const identity = escapeData(getProjectIdentity(PROJECT_ROOT));
   const projectVersion = (() => {
     try {
-      return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')).version || '0.0.0';
+      return escapeHtml(JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')).version || '0.0.0');
     } catch (error) {
       return '0.0.0';
     }
@@ -291,15 +300,11 @@ function generateDashboard(customRoot, options = {}) {
   const totalInProgress = pendingContracts.reduce((sum, contract) => sum + contract.inProgressItems, 0);
   const totalOpen = contracts.reduce((sum, contract) => sum + contract.pendingItems + contract.inProgressItems, 0);
 
-  // Chart payloads are built from on-disk data only; empty arrays render as "sin datos".
-  const chartData = {
-    layers: layerEntries.map(([, value]) => (value === null || value === undefined ? 0 : value)),
-    toolLabels: toolEntries.map(([name]) => name),
-    toolValues: toolEntries.map(([, count]) => count),
-    clientLabels: clientEntries.map(([name]) => name),
-    clientValues: clientEntries.map(([, count]) => count),
-    contractsByStatus: [resolvedCount, inProgressCount, draftCount]
-  };
+  const LAYER_LABELS = ['Funcional (Tests)', 'Estático (Tipos/Lint)', 'Seguridad (SAST)', 'Arquitectura (Guard)'];
+  const layersChart = donut(layerEntries.map(([name, value], index) => [LAYER_LABELS[index] || name, value]), {
+    colors: ['#06B6D4', '#10B981', '#F59E0B', '#8B5CF6'],
+    legend: true
+  });
 
   const lastUpdated = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
 
@@ -308,38 +313,12 @@ function generateDashboard(customRoot, options = {}) {
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SDD-GL — Living Visual Dashboard & Telemetry</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            sddDark: '#0B0F17',
-            sddCard: '#111827',
-            sddBorder: '#1F2937',
-            sddCyan: '#06B6D4',
-            sddEmerald: '#10B981',
-            sddAmber: '#F59E0B',
-            sddPurple: '#8B5CF6'
-          }
-        }
-      }
-    }
-  </script>
   <style>
-    body { background-color: #0B0F17; color: #F3F4F6; font-family: system-ui, -apple-system, sans-serif; }
-    .glass-card { background: rgba(17, 24, 39, 0.75); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
-    .glass-card:hover { border-color: rgba(6, 182, 212, 0.4); }
-    .neon-text-cyan { text-shadow: 0 0 12px rgba(6, 182, 212, 0.5); }
-    .neon-text-emerald { text-shadow: 0 0 12px rgba(16, 185, 129, 0.5); }
-    .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-    .custom-scrollbar::-webkit-scrollbar-thumb { background: #374151; border-radius: 4px; }
+${CSS}
   </style>
 </head>
 <body class="min-h-screen flex flex-col custom-scrollbar">
@@ -348,7 +327,7 @@ function generateDashboard(customRoot, options = {}) {
   <header class="border-b border-sddBorder/80 bg-sddDark/80 backdrop-blur sticky top-0 z-50 px-6 py-4">
     <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center space-x-3">
-        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sddCyan to-sddEmerald flex items-center justify-center font-black text-black text-xl shadow-lg shadow-sddCyan/20">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br flex items-center justify-center font-black text-black text-xl shadow-lg">
           ⚡
         </div>
         <div>
@@ -370,7 +349,7 @@ function generateDashboard(customRoot, options = {}) {
           Última actualización: <span class="text-gray-200 font-mono ml-1.5">${lastUpdated}</span>
         </div>
         <a href="https://github.com/CharlyZeta/SDD-GL" target="_blank" class="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-xs text-white rounded-md transition font-medium border border-gray-700">
-          <i data-lucide="github" class="w-4 h-4"></i> GitHub
+          ${icon('github', 'w-4 h-4')} GitHub
         </a>
       </div>
     </div>
@@ -385,7 +364,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="image" class="w-5 h-5 text-sddCyan"></i> Así se ve con un proyecto en uso
+            ${icon('image', 'w-5 h-5 text-sddCyan')} Así se ve con un proyecto en uso
           </h2>
           <p class="text-xs text-gray-400">Captura real de un proyecto de ejemplo conducido por el Loop: 97.1% FPQR, 72 invocaciones del MCP en 2 sesiones de cliente.</p>
         </div>
@@ -403,7 +382,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="glass-card p-5 rounded-xl">
         <div class="flex items-center justify-between text-gray-400 mb-2">
           <span class="text-xs font-semibold uppercase tracking-wider">First-Pass Quality (FPQR)</span>
-          <i data-lucide="target" class="w-5 h-5 text-sddCyan"></i>
+          ${icon('target', 'w-5 h-5 text-sddCyan')}
         </div>
         <div class="text-3xl font-extrabold text-white neon-text-cyan">${metricsHasData ? `${metrics.first_pass_quality_rate}%` : 'sin datos'}</div>
         <p class="text-xs text-gray-400 mt-2 flex items-center">
@@ -415,7 +394,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="glass-card p-5 rounded-xl">
         <div class="flex items-center justify-between text-gray-400 mb-2">
           <span class="text-xs font-semibold uppercase tracking-wider">Pruebas en las 4 Capas</span>
-          <i data-lucide="shield-check" class="w-5 h-5 text-sddEmerald"></i>
+          ${icon('shield-check', 'w-5 h-5 text-sddEmerald')}
         </div>
         <div class="text-3xl font-extrabold text-white neon-text-emerald">${metricsHasData ? layerEntries.map(([, value]) => formatRate(value)).join(' · ') : 'sin datos'}</div>
         <p class="text-xs text-gray-400 mt-2">
@@ -427,7 +406,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="glass-card p-5 rounded-xl">
         <div class="flex items-center justify-between text-gray-400 mb-2">
           <span class="text-xs font-semibold uppercase tracking-wider">Tasa de Autorreparación (Solve)</span>
-          <i data-lucide="wrench" class="w-5 h-5 text-sddAmber"></i>
+          ${icon('wrench', 'w-5 h-5 text-sddAmber')}
         </div>
         <div class="text-3xl font-extrabold text-white">${metricsHasData ? metrics.average_retries : 'sin datos'}</div>
         <p class="text-xs text-gray-400 mt-2">
@@ -439,7 +418,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="glass-card p-5 rounded-xl">
         <div class="flex items-center justify-between text-gray-400 mb-2">
           <span class="text-xs font-semibold uppercase tracking-wider">Contratos Registrados</span>
-          <i data-lucide="file-text" class="w-5 h-5 text-sddPurple"></i>
+          ${icon('file-text', 'w-5 h-5 text-sddPurple')}
         </div>
         <div class="text-3xl font-extrabold text-white">${contracts.length}</div>
         <p class="text-xs text-gray-400 mt-2">
@@ -454,10 +433,10 @@ function generateDashboard(customRoot, options = {}) {
       <!-- CHART: LAYER VERIFICATION PASS RATES -->
       <div class="glass-card p-6 rounded-xl flex flex-col">
         <h3 class="text-sm font-semibold uppercase text-gray-300 mb-4 flex items-center gap-2">
-          <i data-lucide="layers" class="w-4 h-4 text-sddCyan"></i> Matriz AC/DC de 4 Capas
+          ${icon('layers', 'w-4 h-4 text-sddCyan')} Matriz AC/DC de 4 Capas
         </h3>
         <div class="flex-1 flex items-center justify-center min-h-[200px]">
-          <canvas id="layersChart"></canvas>
+          ${layersChart}
         </div>
         <div class="grid grid-cols-2 gap-2 mt-4 text-xs text-gray-400 pt-3 border-t border-sddBorder">
           <div>🧪 Funcional: <span class="text-white font-mono font-bold">${formatLayerRate(metrics.layer_success_rates.functional)}</span></div>
@@ -470,10 +449,10 @@ function generateDashboard(customRoot, options = {}) {
       <!-- CHART: LOCAL USAGE BY TOOL -->
       <div class="glass-card p-6 rounded-xl flex flex-col">
         <h3 class="text-sm font-semibold uppercase text-gray-300 mb-4 flex items-center gap-2">
-          <i data-lucide="trending-up" class="w-4 h-4 text-sddEmerald"></i> Uso local: invocaciones por herramienta
+          ${icon('trending-up', 'w-4 h-4 text-sddEmerald')} Uso local: invocaciones por herramienta
         </h3>
         <div class="flex-1 flex items-center justify-center min-h-[200px]">
-          ${hasUsage ? '<canvas id="evolutionChart"></canvas>' : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
+          ${hasUsage ? bars(toolEntries, '#10B981') : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
         </div>
         <div class="text-xs text-gray-400 mt-4 pt-3 border-t border-sddBorder text-center">
           ${hasUsage ? `${usage.totals.calls} invocaciones · ${usage.sessions} sesiones · fuente ${usageSource}` : usageSource}
@@ -484,7 +463,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="glass-card p-6 rounded-xl flex flex-col justify-between">
         <div>
           <h3 class="text-sm font-semibold uppercase text-gray-300 mb-3 flex items-center gap-2">
-            <i data-lucide="cpu" class="w-4 h-4 text-sddAmber"></i> Ecosistema Universal MCP
+            ${icon('cpu', 'w-4 h-4 text-sddAmber')} Ecosistema Universal MCP
           </h3>
           <p class="text-xs text-gray-400 mb-4">
             El servidor JSON-RPC stdio expone ${toolCount === null ? 'un número no disponible (sin datos)' : `${toolCount} herramientas`} universales, consumidas por cualquier cliente MCP.
@@ -519,7 +498,7 @@ function generateDashboard(customRoot, options = {}) {
     <section class="glass-card p-6 rounded-xl space-y-6">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i data-lucide="clock" class="w-5 h-5 text-sddCyan"></i> Línea de Vida del Framework: Pasado, Presente y Futuro
+          ${icon('clock', 'w-5 h-5 text-sddCyan')} Línea de Vida del Framework: Pasado, Presente y Futuro
         </h3>
         <span class="text-xs px-2.5 py-1 rounded bg-sddCard border border-sddBorder text-gray-300">Hoja de Ruta Interactiva</span>
       </div>
@@ -596,7 +575,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <i data-lucide="activity" class="w-5 h-5 text-sddCyan"></i> Uso local del MCP — ${identity.name}
+            ${icon('activity', 'w-5 h-5 text-sddCyan')} Uso local del MCP — ${identity.name}
           </h3>
           <p class="text-xs text-gray-400">Invocaciones reales registradas en <code>.sdd/usage.json</code>. Sin agregación global ni llamadas de red: este HTML es tuyo y podés publicarlo como métrica de uso de la metodología.</p>
         </div>
@@ -628,7 +607,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="p-4 rounded-lg bg-black/30 border border-sddBorder space-y-3">
           <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-            <i data-lucide="plug" class="w-4 h-4 text-sddCyan"></i> Origen del uso
+            ${icon('plug', 'w-4 h-4 text-sddCyan')} Origen del uso
           </h4>
           <div class="flex justify-between text-xs text-gray-400">
             <span>MCP · ${usage.sources.mcp} llamadas</span>
@@ -646,7 +625,7 @@ function generateDashboard(customRoot, options = {}) {
 
         <div class="p-4 rounded-lg bg-black/30 border border-sddBorder space-y-3">
           <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-            <i data-lucide="split" class="w-4 h-4 text-sddEmerald"></i> Tipo de trabajo
+            ${icon('split', 'w-4 h-4 text-sddEmerald')} Tipo de trabajo
           </h4>
           <div class="flex justify-between text-xs text-gray-400">
             <span>FEAT · ${usage.by_type.feature}</span>
@@ -665,7 +644,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="p-4 rounded-lg bg-black/30 border border-sddBorder">
         <div class="flex items-center justify-between mb-3">
           <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-            <i data-lucide="bar-chart" class="w-4 h-4 text-sddEmerald"></i> Actividad de los últimos 14 días
+            ${icon('bar-chart', 'w-4 h-4 text-sddEmerald')} Actividad de los últimos 14 días
           </h4>
           <span class="text-[10px] text-gray-500 font-mono">invocaciones por día</span>
         </div>
@@ -687,12 +666,12 @@ function generateDashboard(customRoot, options = {}) {
         <div class="p-4 rounded-lg bg-black/30 border border-sddBorder flex flex-col justify-between">
           <div class="flex items-center justify-between mb-3">
             <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-              <i data-lucide="bot" class="w-4 h-4 text-sddCyan"></i> Clientes declarados
+              ${icon('bot', 'w-4 h-4 text-sddCyan')} Clientes declarados
             </h4>
             <span class="text-[10px] font-mono text-sddCyan">${hasUsage ? `${usage.totals.calls} llamadas` : 'sin datos'}</span>
           </div>
           <div class="min-h-[180px] flex items-center justify-center">
-            ${clientEntries.length > 0 ? '<canvas id="platformsChart"></canvas>' : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
+            ${clientEntries.length > 0 ? donut(clientEntries) : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
           </div>
           <div class="grid grid-cols-2 gap-2 text-[11px] text-gray-400 pt-3 border-t border-sddBorder mt-3">
             ${clientEntries.length > 0
@@ -704,7 +683,7 @@ function generateDashboard(customRoot, options = {}) {
         <!-- WORKLOAD RATIOS & GATE MODES -->
         <div class="p-4 rounded-lg bg-black/30 border border-sddBorder flex flex-col justify-between space-y-4">
           <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-            <i data-lucide="pie-chart" class="w-4 h-4 text-sddEmerald"></i> Distribución de Carga y Modos
+            ${icon('pie-chart', 'w-4 h-4 text-sddEmerald')} Distribución de Carga y Modos
           </h4>
           
           <div class="space-y-3">
@@ -751,12 +730,12 @@ function generateDashboard(customRoot, options = {}) {
         <div class="p-4 rounded-lg bg-black/30 border border-sddBorder flex flex-col justify-between">
           <div class="flex items-center justify-between mb-3">
             <h4 class="text-xs font-bold uppercase text-gray-300 flex items-center gap-1.5">
-              <i data-lucide="bar-chart-2" class="w-4 h-4 text-sddPurple"></i> Invocaciones por Herramienta MCP
+              ${icon('bar-chart-2', 'w-4 h-4 text-sddPurple')} Invocaciones por Herramienta MCP
             </h4>
             <span class="text-[10px] font-mono text-sddPurple">${hasUsage ? `${usage.totals.errors} errores` : 'sin datos'}</span>
           </div>
           <div class="min-h-[180px] flex items-center justify-center">
-            ${toolEntries.length > 0 ? '<canvas id="toolsChart"></canvas>' : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
+            ${toolEntries.length > 0 ? bars(toolEntries, '#8B5CF6') : '<p class="text-xs text-gray-500 text-center">sin datos</p>'}
           </div>
           <div class="text-[10px] text-gray-500 pt-2 border-t border-sddBorder text-center">
             ${toolEntries.length > 0 ? `Más usada: ${toolEntries[0][0]} (${toolEntries[0][1]} llamadas)` : 'Todavía no hay invocaciones registradas'}
@@ -771,7 +750,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <i data-lucide="list-checks" class="w-5 h-5 text-sddAmber"></i> Trabajo pendiente
+            ${icon('list-checks', 'w-5 h-5 text-sddAmber')} Trabajo pendiente
           </h3>
           <p class="text-xs text-gray-400">Contratos que no están RESOLVED y sus ítems abiertos en el Completion Map</p>
         </div>
@@ -797,7 +776,7 @@ function generateDashboard(customRoot, options = {}) {
                   <span class="font-mono">${contract.progressPct}%</span>
                 </div>
                 <div class="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
-                  <div class="bg-gradient-to-r from-sddCyan to-sddEmerald h-1.5 rounded-full" style="width: ${contract.progressPct}%"></div>
+                  <div class="bg-gradient-to-r h-1.5 rounded-full" style="width: ${contract.progressPct}%"></div>
                 </div>
                 <div class="text-[10px] text-gray-500 font-mono">
                   ${contract.status === 'DRAFT' ? `sdd validate ${contract.id}` : `sdd loop ${contract.id}`}
@@ -812,7 +791,7 @@ function generateDashboard(customRoot, options = {}) {
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <i data-lucide="terminal" class="w-5 h-5 text-sddEmerald"></i> Explorador de Contratos de Especificación
+            ${icon('terminal', 'w-5 h-5 text-sddEmerald')} Explorador de Contratos de Especificación
           </h3>
           <p class="text-xs text-gray-400">Inspección de contratos, reglas de negocio y Completion Maps en disco</p>
         </div>
@@ -847,7 +826,7 @@ function generateDashboard(customRoot, options = {}) {
                   <span class="font-mono font-bold text-sddEmerald">${c.progressPct}%</span>
                 </div>
                 <div class="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
-                  <div class="bg-gradient-to-r from-sddCyan to-sddEmerald h-1.5 rounded-full" style="width: ${c.progressPct}%"></div>
+                  <div class="bg-gradient-to-r h-1.5 rounded-full" style="width: ${c.progressPct}%"></div>
                 </div>
               </div>
             </div>
@@ -870,121 +849,6 @@ function generateDashboard(customRoot, options = {}) {
     </div>
   </footer>
 
-  <!-- INITIALIZE ICONS & CHARTS (data injected from on-disk files only) -->
-  <script>
-    const CHART_DATA = ${JSON.stringify(chartData)};
-    const chartOrEmpty = (id) => {
-      const canvas = document.getElementById(id);
-      return canvas ? canvas.getContext('2d') : null;
-    };
-
-    lucide.createIcons();
-
-    // 1. Layer Verification Chart — real per-layer success rates (zeros when no ledger yet)
-    const ctxLayers = chartOrEmpty('layersChart');
-    if (ctxLayers) {
-      new Chart(ctxLayers, {
-        type: 'doughnut',
-        data: {
-          labels: ['Funcional (Tests)', 'Estático (Tipos/Lint)', 'Seguridad (SAST)', 'Arquitectura (Guard)'],
-          datasets: [{
-            data: CHART_DATA.layers,
-            backgroundColor: ['#06B6D4', '#10B981', '#F59E0B', '#8B5CF6'],
-            borderColor: '#111827',
-            borderWidth: 3
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { position: 'bottom', labels: { color: '#9CA3AF', font: { size: 10 } } }
-          },
-          cutout: '70%'
-        }
-      });
-    }
-
-    // 2. Local usage by tool — real invocations from .sdd/usage.json
-    const ctxEvolution = chartOrEmpty('evolutionChart');
-    if (ctxEvolution) {
-      new Chart(ctxEvolution, {
-        type: 'bar',
-        data: {
-          labels: CHART_DATA.toolLabels,
-          datasets: [{
-            label: 'Invocaciones',
-            data: CHART_DATA.toolValues,
-            backgroundColor: '#10B981',
-            borderRadius: 4
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            y: { beginAtZero: true, grid: { color: '#1F2937' }, ticks: { color: '#9CA3AF', precision: 0 } },
-            x: { grid: { display: false }, ticks: { color: '#9CA3AF', font: { size: 9 } } }
-          },
-          plugins: {
-            legend: { display: false }
-          }
-        }
-      });
-    }
-
-    // 3. Declared clients Chart (Doughnut) — only when the ledger has clients
-    const ctxPlatforms = chartOrEmpty('platformsChart');
-    if (ctxPlatforms) {
-      new Chart(ctxPlatforms, {
-        type: 'doughnut',
-        data: {
-          labels: CHART_DATA.clientLabels,
-          datasets: [{
-            data: CHART_DATA.clientValues,
-            backgroundColor: ['#06B6D4', '#F59E0B', '#10B981', '#8B5CF6', '#EF4444'],
-            borderColor: '#111827',
-            borderWidth: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false }
-          },
-          cutout: '65%'
-        }
-      });
-    }
-
-    // 4. MCP Tools Traffic Chart (Bar) — same real usage ledger
-    const ctxTools = chartOrEmpty('toolsChart');
-    if (ctxTools) {
-      new Chart(ctxTools, {
-        type: 'bar',
-        data: {
-          labels: CHART_DATA.toolLabels,
-          datasets: [{
-            data: CHART_DATA.toolValues,
-            backgroundColor: '#8B5CF6',
-            borderRadius: 4
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            y: { beginAtZero: true, grid: { color: '#1F2937' }, ticks: { color: '#9CA3AF', precision: 0 } },
-            x: { grid: { display: false }, ticks: { color: '#9CA3AF', font: { size: 9 } } }
-          },
-          plugins: {
-            legend: { display: false }
-          }
-        }
-      });
-    }
-  </script>
 </body>
 </html>
 `;

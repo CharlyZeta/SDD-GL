@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.7] — 2026-12-23
+
+### Security
+
+- **The dashboard shows project text as text**: titles, intents, git data and telemetry were inserted unescaped, so HTML in a contract title could run code when the page was opened. All project data is now escaped in one place and the page carries no script (FIX-0014).
+- **The dashboard loads nothing from other servers**: Tailwind, Chart.js and Lucide came from CDNs, one of them at `@latest`. Styles, icons and charts are now part of the file, which works offline and declares a restrictive Content-Security-Policy.
+
+### Fixed
+
+- **A verification command that hangs no longer blocks the MCP server**: with `verify: true` the command is stopped after 5 minutes, together with the processes it started, and the item is reported as FAIL. Change the limit with `SDD_LOOP_TIMEOUT_MS` (FIX-0015).
+- **Contracts numbered by area (`FIX-UI-999`) were validated as features** and `sdd graph` dropped their dependencies without a word. One function now reads IDs in the CLI and the MCP server (FIX-0016).
+- **`sdd graph` only read the first line of `## Depends On` / `## Depende de`**; the other dependencies were lost (FIX-0016).
+- **Agent texts**: `stack.md` is optional for every agent, the coder assumes no stack, the reviewer looks for tacit assumptions, the audit starts from the core tool and the reviewer-guided retry is counted per item in `protocol/loop.md` (FIX-0017).
+
+### Added
+
+- **`sdd new --area UI`** (and `area` in `sdd_create_contract`) creates `FIX-UI-001`, with its own numbering per type and area (FEAT-0039).
+
+### Changed
+
+- **`sdd new` rejects options it does not know** instead of ignoring them.
+
+### Tests
+
+- 5 new suites (27 tests): `fix-0014` … `fix-0017`, `feat-0039`.
+
 ## [0.6.6] — 2026-12-23
 
 ### Fixed

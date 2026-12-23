@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
-const { execSync } = require('child_process');
+const { runCommand, timeoutFrom } = require('./run-command.js');
 
 const PROJECT_ROOT = process.env.SDD_PROJECT_ROOT || process.cwd();
 const PACKAGE_VERSION = (() => {
@@ -41,23 +41,36 @@ function stateDirExists() {
   return fs.existsSync(SDD_DIR);
 }
 
+// Contract IDs found in a text, left to right (FIX-0016 BR-001 / BR-003): FEAT or
+// FIX, any number of areas and a number. `FIX-0001`, `FIX-UI-999`, `FEAT-UI-MOBILE-001`.
+// Every reader of IDs goes through here, in the CLI and in the MCP server.
+function findContractIds(text) {
+  const pattern = /(?<![A-Za-z])(FEAT|FIX)-((?:[A-Z][A-Z0-9]*-)*)(\d+)(?!\d)/g;
+  return [...String(text || '').matchAll(pattern)].map(match => ({
+    id: match[0],
+    type: match[1],
+    area: match[2].replace(/-$/, ''),
+    number: parseInt(match[3], 10)
+  }));
+}
+
+const AREA_PATTERN = /^[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*$/;
+
 // Pure helper: computes the next correlational contract ID from a list of file names.
-// Only files matching "<TYPE>-<number>.md" are parsed. Numbers >= 9000 are excluded
-// (reserved range for validation/sandbox contracts, e.g. FEAT-9999).
-// Next ID = max(correlational numbers) + 1, or the first ID when none exist (BR-001).
+// Numbers >= 9000 are excluded (reserved range for validation/sandbox contracts,
+// e.g. FEAT-9999). Next ID = max(correlational numbers) + 1, or the first ID when
+// none exist (BR-001). Each type and area has its own sequence (FEAT-0039 BR-001).
 // `names` mixes file names (any position: `02-FIX-0002-slug.md`) and header IDs.
 // IDs >= 9000 are reserved for examples and never count (FIX-0009 BR-002).
-function computeNextContractId(names, type) {
-  const pattern = new RegExp(`(?:^|[^A-Za-z])${type}-(\\d+)(?![\\d])`, 'g');
-  const numbers = [];
-  for (const name of names) {
-    for (const match of String(name).matchAll(pattern)) {
-      const n = parseInt(match[1], 10);
-      if (n < 9000) numbers.push(n);
-    }
-  }
+function computeNextContractId(names, type, area = '') {
+  const numbers = names
+    .flatMap(name => findContractIds(name))
+    .filter(found => found.type === type && found.area === area && found.number < 9000)
+    .map(found => found.number);
   const next = (numbers.length > 0 ? Math.max(...numbers) : 0) + 1;
-  return `${type}-${String(next).padStart(4, '0')}`;
+  return area
+    ? `${type}-${area}-${String(next).padStart(3, '0')}`
+    : `${type}-${String(next).padStart(4, '0')}`;
 }
 
 // Every ID already in use under contracts/ (subfolders included, so discarded
@@ -346,15 +359,18 @@ function parseFrontMatter(text) {
   return meta;
 }
 
-// Type resolution order: front-matter -> ID/file prefix -> feature.
-function inferContractType(contractId, text, fileName) {
+// Type resolution order: front-matter -> ID/file prefix. Null when neither says it.
+function declaredContractType(contractId, text, fileName) {
   const meta = parseFrontMatter(text);
   if (meta.type) return String(meta.type).toLowerCase();
 
-  const haystack = `${contractId || ''} ${fileName || ''}`.toUpperCase();
-  if (/(^|[^A-Z])FIX-\d+/.test(haystack)) return 'fix';
-  if (/(^|[^A-Z])FEAT-\d+/.test(haystack)) return 'feature';
-  return 'feature';
+  const [first] = findContractIds(`${contractId || ''} ${fileName || ''}`.toUpperCase());
+  if (!first) return null;
+  return first.type === 'FIX' ? 'fix' : 'feature';
+}
+
+function inferContractType(contractId, text, fileName) {
+  return declaredContractType(contractId, text, fileName) || 'feature';
 }
 
 // A contract is recognized by its header, not by its extension: `contracts/` may
@@ -1160,6 +1176,7 @@ const TOOLS = [
       properties: {
         title: { type: 'string', description: 'Title or short summary of the work item' },
         type: { type: 'string', enum: ['FEAT', 'FIX'], description: 'Contract type' },
+        area: { type: 'string', description: 'Optional area with its own numbering, e.g. UI -> FIX-UI-001' },
         gate_mode: { type: 'string', enum: ['EXPRESS', 'STRICT'], description: 'Gate governance profile' },
         intent: { type: 'string', description: 'Problem statement and expected outcome' }
       },
@@ -1339,9 +1356,13 @@ function handleToolCall(name, args, meta = {}) {
 function dispatchToolCall(name, args) {
   switch (name) {
     case 'sdd_create_contract': {
-      ensureWritableDirs();
       const type = args.type.toUpperCase();
-      const id = computeNextContractId(collectUsedContractIds(CONTRACTS_DIR), type);
+      const area = String(args.area || '').trim().toUpperCase();
+      if (area && !AREA_PATTERN.test(area)) {
+        return { error: `Área inválida "${args.area}": usá letras A-Z y dígitos, empezando con letra (UI, VENTAS2, UI-MOBILE).` };
+      }
+      ensureWritableDirs();
+      const id = computeNextContractId(collectUsedContractIds(CONTRACTS_DIR), type, area);
       const gateMode = args.gate_mode || (type === 'FIX' ? 'EXPRESS' : 'STRICT');
       const filepath = path.join(CONTRACTS_DIR, `${id}.md`);
 
@@ -1622,6 +1643,7 @@ ${contractBody(type, args)}`;
       let itemStatus;
       let evidence;
       let newStatus;
+      let timeoutReason = null;
 
       if (reported) {
         // FEAT-0037: a reported PASS needs real evidence; nothing is invented and a
@@ -1658,18 +1680,23 @@ ${contractBody(type, args)}`;
           };
         }
 
-        try {
-          const output = execSync(command, {
-            cwd: PROJECT_ROOT,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...process.env, SDD_LOOP_ACTIVE: '1' }
-          });
-          itemStatus = 'PASS';
-          evidence = `command: ${command}\nexit: 0\n${tailOutput(output)}`;
-        } catch (e) {
+        // FIX-0015: a command that hangs must not take the server with it.
+        const timeoutMs = timeoutFrom(process.env.SDD_LOOP_TIMEOUT_MS);
+        const run = runCommand(command, {
+          cwd: PROJECT_ROOT,
+          env: { ...process.env, SDD_LOOP_ACTIVE: '1' },
+          timeoutMs
+        });
+        if (run.timedOut) {
           itemStatus = 'FAIL';
-          evidence = `command: ${command}\nexit: ${e.status === undefined ? 'error' : e.status}\n${tailOutput(e.stdout)}\n${tailOutput(e.stderr)}`;
+          timeoutReason = `Timeout: "${command}" did not finish within ${timeoutMs} ms and was stopped. Change the limit with SDD_LOOP_TIMEOUT_MS.`;
+          evidence = `command: ${command}\nexit: timeout\n${timeoutReason}\n${tailOutput(run.stdout)}\n${tailOutput(run.stderr)}`;
+        } else if (run.status === 0) {
+          itemStatus = 'PASS';
+          evidence = `command: ${command}\nexit: 0\n${tailOutput(run.stdout)}`;
+        } else {
+          itemStatus = 'FAIL';
+          evidence = `command: ${command}\nexit: ${run.status === null ? 'error' : run.status}\n${tailOutput(run.stdout)}\n${tailOutput(run.stderr)}`;
         }
         newStatus = RESULT_TO_STATUS[itemStatus];
       }
@@ -1742,7 +1769,8 @@ ${evidence}
         layer: layer,
         audit_log_path: auditPath,
         previous_status: currentStatus,
-        new_status: newStatus
+        new_status: newStatus,
+        ...(timeoutReason ? { reason: timeoutReason } : {})
       };
     }
 
@@ -1955,6 +1983,8 @@ module.exports = {
   handleToolCall,
   computeNextContractId,
   collectUsedContractIds,
+  findContractIds,
+  declaredContractType,
   readContractText,
   computeSpecFingerprint,
   computeTraceability,

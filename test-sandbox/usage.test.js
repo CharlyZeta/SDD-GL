@@ -163,7 +163,7 @@ describe('FEAT-0008 — Acceptance Criteria', () => {
       assert.ok(!/\bfetch\s*\(/.test(html), 'no fetch() to obtain data');
       assert.ok(!/XMLHttpRequest/.test(html), 'no XHR');
       assert.ok(!/axios/.test(html), 'no axios');
-      assert.match(html, /const CHART_DATA = \{/, 'data must be inlined');
+      assert.match(html, /data-values="/, 'data must be inlined');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -273,9 +273,8 @@ describe('FEAT-0008 — Acceptance Criteria', () => {
       const result = generateDashboard(root);
       const html = fs.readFileSync(result.path, 'utf8');
 
-      // Data is inline; the only external resources are rendering libraries (Tailwind/Chart/lucide).
-      const external = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-      assert.ok(external.every(url => /tailwindcss|chart\.js|lucide/.test(url)), `unexpected external script: ${external.join(', ')}`);
+      // FIX-0014: styles, icons and charts are inline too; the page runs no script.
+      assert.doesNotMatch(html, /<script/i);
       assert.ok(fs.existsSync(result.path));
       assert.match(html, /<\/html>/);
     } finally {
@@ -299,7 +298,7 @@ describe('FEAT-0008 — Acceptance Criteria', () => {
       const html = fs.readFileSync(result.path, 'utf8');
 
       assert.match(html, /33\.3%/);
-      assert.match(html, /"layers":\[33\.3,100,0,100\]/, 'chart data must carry the ledger rates');
+      assert.match(html, /data-values="33\.3,100,0,100"/, 'chart data must carry the ledger rates');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

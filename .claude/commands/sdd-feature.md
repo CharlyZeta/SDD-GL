@@ -13,6 +13,7 @@ Crea el Contract en DRAFT, entra en modo Gate y espera revisión humana.
 
 1. **Crear el contrato** con el núcleo, que asigna el ID y la plantilla vigente:
    `sdd new "descripción" --type FEAT` (o la herramienta MCP `sdd_create_contract`).
+   Si el proyecto numera por área, agregar `--area UI` → `FEAT-UI-001`.
    Si no están disponibles → informar `npm install -g sdd-gl` y detenerse. No escribir el
    contrato a mano: la estructura que exige el Gate vive en el núcleo.
 2. **Completar** solo lo que se infiere de la descripción: `Intent`, `User Story` (un solo

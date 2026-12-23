@@ -21,6 +21,7 @@ Verificar:
    - ¿Algún AC-XXX contradice algún BR-XXX?
    - ¿Dos BR-XXX se contradicen entre sí?
    - ¿Algún AC-XXX referencia datos o fuentes no definidas?
+   - ¿Algún AC-XXX depende de un supuesto tácito, es decir, no registrado como AS-XX? → registrarlo como `- [ ] AS-XX` en Inferred Assumptions
 3. **Ambiguity Log**: ¿hay ítems `- [ ]` sin resolver?
 
 Si encontrás problemas → escribir en Ambiguity Log con formato:

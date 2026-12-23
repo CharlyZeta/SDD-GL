@@ -174,7 +174,6 @@ npm run dashboard:public       # equivale a: node mcp/dashboard-gen.js --public
 ### Requisitos previos
 
 - **Node.js ≥ 18** (para el servidor MCP y el generador)
-- **Conexión a internet** (solo para el dashboard, que carga Tailwind, Chart.js y Lucide por CDN)
 - **Entorno estándar:** Linux / macOS / Windows (PowerShell / CMD)
 
 ---

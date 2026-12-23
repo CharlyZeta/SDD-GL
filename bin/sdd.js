@@ -39,7 +39,9 @@ const {
   looksLikeContract,
   readContractText,
   writeContractText,
-  computeTraceability
+  computeTraceability,
+  findContractIds,
+  declaredContractType
 } = require('../mcp/server.js');
 
 // CLI usage is real usage of the methodology: it is counted and attributed to the
@@ -49,16 +51,7 @@ function inferContractType(contractId) {
   const source = readContract(contractId);
   if (!source) return /FIX/i.test(contractId) ? 'fix' : null;
 
-  const frontMatter = source.text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (frontMatter) {
-    const declared = frontMatter[1].match(/^\s*type\s*:\s*(\w+)/im);
-    if (declared) return declared[1].toLowerCase();
-  }
-
-  const haystack = `${contractId} ${source.file}`.toUpperCase();
-  if (/FIX-\d/.test(haystack)) return 'fix';
-  if (/FEAT-\d/.test(haystack)) return 'feature';
-  return null;
+  return declaredContractType(contractId, source.text, source.file);
 }
 
 function callTool(name, args, command, contractId) {
@@ -76,7 +69,7 @@ const USAGE = `SDD-GL CLI
 Comandos:
   init                   Prepara el proyecto (--with-agents: orquestadores y adaptadores; --update: actualizarlos)
   status                 Estado de todos los contratos y progreso del mapa
-  new "<título>"         Crea un contrato nuevo (--type FEAT|FIX, --gate EXPRESS|STRICT)
+  new "<título>"         Crea un contrato nuevo (--type FEAT|FIX, --area UI, --gate EXPRESS|STRICT)
   validate <ID>          Validación de Gate (checklist + contradicciones)
   next                   Qué hacer ahora (respeta dependencias)
   report <ID>            Informe de ejecución del contrato
@@ -251,8 +244,27 @@ function commandStatus() {
   return 0;
 }
 
+// FEAT-0039 AF-03: an option `sdd new` does not know is an error, never ignored.
+const NEW_VALUE_OPTIONS = ['--type', '--area', '--gate', '--intent', '--root'];
+
+function parseNewTitle() {
+  const words = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (NEW_VALUE_OPTIONS.includes(arg)) {
+      index += 1;
+      if (args[index] === undefined || args[index].startsWith('--')) fail(`falta el valor de ${arg}`);
+    } else if (arg.startsWith('-') && arg !== '--json') {
+      fail(`opción desconocida para sdd new: ${arg} (opciones: ${NEW_VALUE_OPTIONS.join(', ')}, --json)`);
+    } else if (arg !== '--json') {
+      words.push(arg);
+    }
+  }
+  return words[1]; // words[0] is the command itself
+}
+
 function commandNew() {
-  const title = positional[1];
+  const title = parseNewTitle();
   if (!title) fail('falta el título (sdd new "historia en una frase")');
 
   const type = (flagValue('--type') || 'FEAT').toUpperCase();
@@ -261,6 +273,7 @@ function commandNew() {
   const result = handleToolCall('sdd_create_contract', {
     title,
     type,
+    area: flagValue('--area') || undefined,
     gate_mode: gateMode,
     intent: flagValue('--intent') || title
   }, {
@@ -1001,6 +1014,10 @@ function commandSync() {
 // Loop from the terminal and dependency graph
 // ---------------------------------------------------------------------------
 
+function dependencyIds(text) {
+  return [...new Set(findContractIds(text).map(found => found.id))];
+}
+
 function readDependencies(contractId) {
   const source = readContract(contractId);
   if (!source) return [];
@@ -1008,19 +1025,11 @@ function readDependencies(contractId) {
   const frontMatter = source.text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (frontMatter) {
     const line = frontMatter[1].match(/^\s*depends_on\s*:\s*(.+)$/im);
-    if (line) {
-      return line[1]
-        .replace(/[[\]]/g, ' ')
-        .split(/[,\s]+/)
-        .map(item => item.trim())
-        .filter(item => /^(?:FEAT|FIX)-\d+$/.test(item));
-    }
+    if (line) return dependencyIds(line[1]);
   }
 
-  const section = source.text.match(/^##\s*(?:Depends On|Depende de)\s*\n([\s\S]*?)(?=\n##\s|$)/im);
-  if (section) {
-    return [...new Set([...section[1].matchAll(/\b(?:FEAT|FIX)-\d+\b/g)].map(match => match[0]))];
-  }
+  const section = source.text.match(/^##\s*(?:Depends On|Depende de)\s*\n([\s\S]*?)(?=\n##\s|(?![\s\S]))/im);
+  if (section) return dependencyIds(section[1]);
 
   return [];
 }

@@ -23,7 +23,7 @@ Load and follow `protocol/loop.md` in full before taking any action.
 Only activate when the Contract header shows:
 - `Status: APPROVED` AND `Mode: LOOP`
 
-If Status is DRAFT or Mode is GATE → do not activate. Tell the user to use /sdd-gate.
+If Status is DRAFT or Mode is GATE → do not activate. Tell the user to use the `sdd-gate` skill.
 
 ## Execution steps
 

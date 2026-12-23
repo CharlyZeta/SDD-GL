@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator (Antigravity)
 
-**Protocol version: 0.6.6** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Protocol version: 0.6.7** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 For Claude Code, see CLAUDE.md.
 
 ## Identity
@@ -126,7 +126,7 @@ Every skill invocation includes:
 ```
 sdd init                 Scaffold .sdd/, contracts/ and the config (--with-agents: orchestrators + adapters; --update: refresh them)
 sdd status               Every contract with type, state, mode and progress
-sdd new <title>          New contract (--type FEAT|FIX)
+sdd new <title>          New contract (--type FEAT|FIX; --area UI: FIX-UI-001)
 sdd validate <ID>        Gate verdict; exit 0 only when READY
 sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (only after an explicit human yes; records a spec hash)
 sdd next                 Ordered next actions

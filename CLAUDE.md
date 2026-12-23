@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator
 
-**Versión del protocolo: 0.6.6** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Versión del protocolo: 0.6.7** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 Para Antigravity/Antigravity CLI, ver AGENTS.md.
 
 ## Identidad
@@ -145,7 +145,7 @@ El agente nunca lee el Contract por su cuenta. El orquestador siempre se lo entr
 ```
 sdd init                 Crea .sdd/, contracts/ y la configuración (--with-agents: orquestadores + adaptadores; --update: actualizarlos)
 sdd status               Cada contrato con tipo, estado, modo y progreso
-sdd new <título>         Contrato nuevo (--type FEAT|FIX)
+sdd new <título>         Contrato nuevo (--type FEAT|FIX; --area UI: FIX-UI-001)
 sdd validate <ID>        Veredicto del Gate; exit 0 solo si READY
 sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (solo con un sí explícito del humano; registra hash del spec)
 sdd next                 Próximas acciones ordenadas

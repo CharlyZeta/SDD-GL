@@ -7,9 +7,9 @@ Legible para el humano en modo Gate, parseable por el Loop para inferir criterio
 
 ## Formato de archivo
 
-```
+````markdown
 # CONTRACT: [nombre del work item]
-# ID: [FEAT|FIX]-XXXX
+# ID: [FEAT|FIX]-[ÁREA-]XXXX
 # Status: DRAFT | APPROVED | RESOLVED
 # Mode: GATE | LOOP
 # Gate-Mode: EXPRESS | STRICT
@@ -65,7 +65,10 @@ Si no hay inferencias relevantes: `- [x] Ninguno`
 ## Completion Map
 # generated: [timestamp]
 # [item-id]|[layer]|[test-id]|[agente]|[status]
-```
+````
+
+El ID es `FEAT` o `FIX`, un área opcional y un número: `FIX-NNNN`, `FIX-UI-NNN`. El área usa
+letras A-Z y dígitos y empieza con letra. Cada tipo y área lleva su propia numeración.
 
 ---
 

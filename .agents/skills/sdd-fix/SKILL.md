@@ -25,6 +25,7 @@ Start a FIX work item. Minimal Gate — User Story, Reproduction Steps and AC-00
 
 1. Create the contract with the core, which assigns the ID and the current structure:
    `sdd new "bug description" --type FIX` (or the MCP tool `sdd_create_contract`).
+   If the project numbers by area, add `--area UI` → `FIX-UI-001`.
    If neither is available → tell the user to run `npm install -g sdd-gl` and stop. Never write
    the contract by hand: the structure the Gate requires lives in the core.
 2. Fill in only what the description states. Record each inference as `- [ ] AS-XX` in

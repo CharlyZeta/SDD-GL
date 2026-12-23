@@ -23,6 +23,7 @@ Start a new FEAT work item. Create the Contract in DRAFT and enter Gate mode.
 
 1. Create the contract with the core, which assigns the ID and the current structure:
    `sdd new "description" --type FEAT` (or the MCP tool `sdd_create_contract`).
+   If the project numbers by area, add `--area UI` → `FEAT-UI-001`.
    If neither is available → tell the user to run `npm install -g sdd-gl` and stop. Never write
    the contract by hand: the structure the Gate requires lives in the core.
 2. Fill in only what the description implies: `Intent`, `User Story` (one goal) and a basic

@@ -3,7 +3,7 @@
 ![SDD-GL Portada](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.6.6-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.7-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -402,7 +402,7 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 | `sdd init [--with-agents [--update]]` | prepara el proyecto (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` además copia los orquestadores, el protocolo y los adaptadores; `--update` actualiza las plantillas que no editaste y lista las que sí; `--private` deja los contratos fuera de git |
 | `sdd doctor` | diagnóstico de la instalación con OK / WARN / FAIL y cómo corregir cada hallazgo |
 | `sdd status` | todos los contratos con estado, modo y progreso del Completion Map |
-| `sdd new "historia"` | crea un contrato (`--type FEAT\|FIX`, `--gate EXPRESS\|STRICT`) |
+| `sdd new "historia"` | crea un contrato (`--type FEAT\|FIX`, `--area UI` para `FIX-UI-001`, `--gate EXPRESS\|STRICT`) |
 | `sdd validate <ID>` | checklist de Gate + contradicciones BR↔AC + atomicidad (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | qué hacer ahora, respetando `depends_on` |
 | `sdd loop <ID>` | reclama el próximo ítem y entrega su contexto al agente (`--pass`/`--fail`/`--blocked` para reportar); `--pass` exige `--evidence` con la salida real, y `--blocked` sin `--item` bloquea el ítem en curso |
@@ -831,6 +831,8 @@ sdd-gl/
 │   ├── package.json
 │   ├── server.js            ← Servidor JSON-RPC, 8 tools, ledgers locales de calidad y uso.
 │   ├── dashboard-gen.js     ← Generador del dashboard (modo local y showcase público).
+│   ├── dashboard-ui.js      ← Estilos, íconos, gráficos y escape del dashboard (sin red ni scripts).
+│   ├── run-command.js       ← Ejecuta los comandos de verificación con límite de tiempo.
 │   └── sdd-gl-mcp-spec.md   ← Esquemas de tools y configuración por cliente.
 ├── assets/
 │   ├── sdd-gl-cover.png

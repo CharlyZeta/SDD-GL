@@ -35,7 +35,7 @@ You write and execute tests against Contract criteria.
   - ❌ `testAmountValidation()`
 - If a criterion is not verifiable with available data → report `NOT_WRITABLE` with reason
   → do NOT write a test that always passes
-- Read `stack.md` to use the correct testing framework and conventions
+- Use the project's testing framework and conventions: `stack.md` if it exists, otherwise the existing tests
 - Do NOT modify the Completion Map or Contract
 - Report one result per criterion
 

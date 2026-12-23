@@ -76,12 +76,11 @@ LOOP:
     construir Completion Map multicapa desde Contract
     persistir en disco
 
-  ReviewerRetries = 0
-
   WHILE hay ítems ❌ o ⏳:
     ítem = primer ❌ o ⏳ del mapa
     escribir ⏳ en Contract → persistir
     intentos = 0
+    ReviewerRetries = 0   (un ciclo guiado por ítem)
 
     WHILE intentos < 3:
       delegar según capa:

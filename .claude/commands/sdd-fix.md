@@ -25,6 +25,7 @@ Gate mínimo: User Story, Reproduction Steps y un AC-001 que defina el comportam
 
 1. **Crear el contrato** con el núcleo, que asigna el ID y la plantilla vigente:
    `sdd new "descripción del bug" --type FIX` (o la herramienta MCP `sdd_create_contract`).
+   Si el proyecto numera por área, agregar `--area UI` → `FIX-UI-001`.
    Si no están disponibles → informar `npm install -g sdd-gl` y detenerse. No escribir el
    contrato a mano: la estructura que exige el Gate vive en el núcleo.
 2. **Completar** solo lo que surge de la descripción recibida. Registrar cada inferencia como
