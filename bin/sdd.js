@@ -813,7 +813,8 @@ function commandDoctor() {
       }
 
       contracts += 1;
-      if (/^\s*#.*\|\s*⏳\s*$/m.test(text)) stalled.push(name);
+      const claimed = line => line.startsWith('#') && /\|\s*⏳$/.test(line);
+      if (text.split('\n').some(line => claimed(line.trim()))) stalled.push(name);
     }
   }
 
@@ -922,9 +923,9 @@ function commandApprove() {
   const hash = computeSpecFingerprint(source.text);
   const approvedBy = (() => {
     try {
-      const { execSync } = require('node:child_process');
-      const name = execSync('git config user.name', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      const email = execSync('git config user.email', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      const { runGit } = require('../mcp/git.js');
+      const name = runGit(ROOT, ['config', 'user.name']);
+      const email = runGit(ROOT, ['config', 'user.email']);
       if (name) return email ? `${name} <${email}>` : name;
     } catch (error) {
       // Not a git repository: fall back to the OS user below.
@@ -1037,12 +1038,18 @@ function readDependencies(contractId) {
 
   const frontMatter = source.text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (frontMatter) {
-    const line = frontMatter[1].match(/^\s*depends_on\s*:\s*(.+)$/im);
+    const line = frontMatter[1].match(/^[^\S\n\r\u2028\u2029]*depends_on\s*:\s*(\S.*)$/im);
     if (line) return dependencyIds(line[1]);
   }
 
-  const section = source.text.match(/^##\s*(?:Depends On|Depende de)\s*\n([\s\S]*?)(?=\n##\s|(?![\s\S]))/im);
-  if (section) return dependencyIds(section[1]);
+  // The section starts after the last line break that follows the heading.
+  for (const heading of source.text.matchAll(/^##\s*(?:Depends On|Depende de)(\s*)/gim)) {
+    const newline = heading[1].lastIndexOf('\n');
+    if (newline === -1) continue;
+    const body = source.text.slice(heading.index + heading[0].length - heading[1].length + newline + 1);
+    const end = body.search(/\n##\s/);
+    return dependencyIds(end === -1 ? body : body.slice(0, end));
+  }
 
   return [];
 }

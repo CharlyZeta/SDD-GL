@@ -426,6 +426,8 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 
 Every ✅ says where it comes from. **Verified** means SDD-GL ran the command and stored its exit code and commit. **Declared** means someone reported it with `sdd loop --pass`. The first-pass rate uses verified steps only and reads "sin datos" without them. `sdd verify` proves that the suite passed and that a test names the criterion, not that the test is a good one.
 
+The command is defined by the environment (`SDD_LOOP_CMD_<LAYER>`), then by the project's `.sdd/config.json`, then by `npm test`; no MCP tool argument can set it. It runs in a shell with your user's permissions, so review it before running `sdd verify` on someone else's repository.
+
 Every command accepts `--json` (for CI) and `--root <dir>`. Exit codes are stable: `0` clean, `1` findings, `2` usage error. Read-only commands never create files in the project.
 
 ### Starting a New Feature
@@ -845,6 +847,7 @@ sdd-gl/
 │   ├── dashboard-gen.js     ← Dashboard generator (local and public showcase modes).
 │   ├── dashboard-ui.js      ← Dashboard styles, icons, charts and escaping (no network, no scripts).
 │   ├── run-command.js       ← Runs verification commands with a time limit.
+│   ├── git.js               ← Runs git from PATH folders outside the project, without a shell.
 │   └── sdd-gl-mcp-spec.md   ← Tool schemas and per-client configuration.
 ├── assets/
 │   ├── sdd-gl-cover.png

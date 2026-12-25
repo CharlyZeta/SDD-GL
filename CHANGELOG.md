@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- **A contract full of blank lines no longer hangs the tool**: reading some contracts took cubic or quadratic time. The affected patterns were rewritten and reading time now grows with the size of the file (FIX-0019).
+- **The project can no longer supply its own `git`**: it is looked up only in absolute `PATH` folders outside the project and run without a shell. Without one, the commands work as before, with no git data (FIX-0019).
+
+### Changed
+
+- **The documentation says who defines the verification command** and that it runs in a shell with your permissions (FIX-0019).
+
 ## [0.7.0] — 2026-12-23
 
 ### Added

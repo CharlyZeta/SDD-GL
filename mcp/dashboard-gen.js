@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { escapeHtml, escapeData, icon, donut, bars, CSS } = require('./dashboard-ui.js');
+const { runGit } = require('./git.js');
 
 // Loaded on demand: server.js requires this module too.
 const parseCompletionMap = text => require('./server.js').parseCompletionMap(text);
@@ -39,10 +40,8 @@ function getProjectIdentity(root) {
   let remote = null;
 
   try {
-    const { execSync } = require('node:child_process');
-    const options = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
-    remote = execSync('git config --get remote.origin.url', options).trim() || null;
-    branch = execSync('git rev-parse --abbrev-ref HEAD', options).trim() || null;
+    remote = runGit(root, ['config', '--get', 'remote.origin.url']) || null;
+    branch = runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || null;
   } catch (error) {
     // Not a git repository: identity stays local-only.
   }
@@ -107,7 +106,7 @@ function generateDashboard(customRoot, options = {}) {
       const statusMatch = content.match(/# Status:\s*(DRAFT|APPROVED|RESOLVED)/);
       const modeMatch = content.match(/# Mode:\s*(GATE|LOOP)/);
       const gateModeMatch = content.match(/# Gate-Mode:\s*(EXPRESS|STRICT)/);
-      const intentMatch = content.match(/## Intent\s*([\s\S]*?)(?=## Use Case|$)/);
+      const intentMatch = content.match(/## Intent([\s\S]*?)(?=## Use Case|$)/);
 
       // Extract BRs and ACs
       const brMatches = content.match(/BR-\d+/g) || [];
@@ -116,7 +115,9 @@ function generateDashboard(customRoot, options = {}) {
       const uniqueACs = [...new Set(acMatches)];
 
       // Extract Completion Map items
-      const mapMatches = content.match(/^#\s*([^|\n]+)\|\s*([^|\n]+)\|\s*([^|\n]+)\|\s*([^|\n]+)\|\s*(✅|⏳|❌)/gm) || [];
+      // Line by line: four cells and the status.
+      const mapMatches = content.split(/[\n\r\u2028\u2029]/)
+        .flatMap(line => line.match(/^#[^|]+\|[^|]+\|[^|]+\|[^|]+\|\s*(?:✅|⏳|❌)/) || []);
       const mapItems = mapMatches.map(line => {
         const parts = line.replace(/^#\s*/, '').split('|').map(s => s.trim());
         return {
@@ -288,8 +289,7 @@ function generateDashboard(customRoot, options = {}) {
   const activity = buildActivitySeries(usage.session_log);
   const activityMax = Math.max(1, ...activity.map(day => day.value));
   // Sessions are opened by MCP clients, so the average uses MCP calls only.
-  const sessionCalls = usage.sources.mcp !== undefined ? usage.sources.mcp : usage.totals.calls;
-  const callsPerSession = usage.sessions > 0 ? Math.round((sessionCalls / usage.sessions) * 10) / 10 : 0;
+  const callsPerSession = usage.sessions > 0 ? Math.round((usage.sources.mcp / usage.sessions) * 10) / 10 : 0;
   const lastActivity = usage.last_updated ? String(usage.last_updated).slice(0, 16).replace('T', ' ') : null;
 
   // Origin (MCP client vs CLI) and work type (feature/fix) totals.
