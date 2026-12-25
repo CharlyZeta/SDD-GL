@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
-const { execFileSync } = require('child_process');
+const { runGit } = require('./git.js');
 const { runCommand, timeoutFrom } = require('./run-command.js');
 
 const PROJECT_ROOT = process.env.SDD_PROJECT_ROOT || process.cwd();
@@ -51,7 +51,7 @@ function findContractIds(text) {
     id: match[0],
     type: match[1],
     area: match[2].replace(/-$/, ''),
-    number: parseInt(match[3], 10)
+    number: Number.parseInt(match[3], 10)
   }));
 }
 
@@ -289,10 +289,18 @@ function recordStepOutcome(layer, itemStatus, contractJustResolved, origin) {
   writeMetricsAtomic(recomputeDerivedMetrics(metrics));
 }
 
+// Map lines (header included) of the first Completion Map section.
+function completionMapLines(text) {
+  const heading = '## Completion Map\n';
+  const start = text.indexOf(heading);
+  if (start === -1) return [];
+  const body = text.slice(start + heading.length);
+  const end = body.indexOf('\n## ');
+  return (end === -1 ? body : body.slice(0, end)).split('\n').map(l => l.trim()).filter(l => l.startsWith('# ') && l.includes('|'));
+}
+
 function isContractFullyComplete(text) {
-  const match = text.match(/## Completion Map\n([\s\S]*?)(?:\n## |\n*$)/);
-  if (!match) return false;
-  const lines = match[1].split('\n').map(l => l.trim()).filter(l => l.startsWith('# ') && l.includes('|'));
+  const lines = completionMapLines(text);
   if (lines.length < 2) return false;
   const items = lines.slice(1);
   return items.length > 0 && items.every(line => line.endsWith('✅'));
@@ -343,10 +351,13 @@ function extractSection(text, keyOrHeading) {
   return '';
 }
 
+// Line-anchored patterns below start with horizontal space only: `^\s*` under the `m`
+// flag crosses blank lines and is retried from every one of them (FIX-0019).
+
 // Counts numbered steps written either as a list (`1. …`) or as a heading
 // (`### 1. …`), both common in real contracts.
 function countNumberedSteps(section) {
-  return (section.match(/^\s*(?:#{2,4}\s*)?\d+\.\s+\S/gm) || []).length;
+  return (section.match(/^[^\S\n\r\u2028\u2029]*(?:#{2,4}\s*)?\d+\.\s+\S/gm) || []).length;
 }
 
 function collectIds(text, prefix) {
@@ -366,7 +377,7 @@ function parseFrontMatter(text) {
 
   const meta = {};
   for (const line of match[1].split(/\r?\n/)) {
-    const pair = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    const pair = line.match(/^([A-Za-z0-9_-]+)\s*:(.*)$/);
     if (pair) meta[pair[1].toLowerCase()] = pair[2].trim();
   }
   return meta;
@@ -494,7 +505,7 @@ function resolveContractFile(contractId) {
 }
 
 function extractCriterionText(text, itemId) {
-  const pattern = new RegExp(`^\\s*(?:-|\\d+\\.)\\s*${escapeRegExp(itemId)}:?\\s*(.*)$`, 'm');
+  const pattern = new RegExp(`^[^\\S\\n\\r\\u2028\\u2029]*(?:-|\\d+\\.)\\s*${escapeRegExp(itemId)}:?\\s*(.*)$`, 'm');
   const match = text.match(pattern);
   return match ? `${itemId}: ${match[1].trim()}` : null;
 }
@@ -736,9 +747,10 @@ function reconcileContract(contractId) {
 function detectContradictions(text) {
   // Mirrors "field <op> number" on both sides; only the identifier adjacent to the
   // operator counts, so prose like "acepta monto = 0" still yields the field "monto".
-  const constraint = /([A-Za-z_][\w.]*)\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)/;
-  const brs = [...text.matchAll(/^\s*-\s*(BR-\d+):?\s*(.*)$/gm)].map(m => ({ id: m[1], body: m[2] }));
-  const acs = [...text.matchAll(/^\s*-\s*(AC-\d+):?\s*(.*)$/gm)].map(m => ({ id: m[1], body: m[2] }));
+  // The lookbehind tries each identifier once instead of from every character of it.
+  const constraint = /(?<![\w.])[\d.]*([A-Za-z_][\w.]*)\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)/;
+  const brs = [...text.matchAll(/^[^\S\n\r\u2028\u2029]*-\s*(BR-\d+):?\s*(\S.*)?/gm)].map(m => ({ id: m[1], body: m[2] || '' }));
+  const acs = [...text.matchAll(/^[^\S\n\r\u2028\u2029]*-\s*(AC-\d+):?\s*(\S.*)?/gm)].map(m => ({ id: m[1], body: m[2] || '' }));
   const contradictions = [];
 
   for (const br of brs) {
@@ -807,7 +819,7 @@ const PLACEHOLDER_MARKERS = [
 // Reports a multi-goal story only when two infinitives are joined by a connector
 // ("crear y aprobar"), which keeps the false-positive rate low in Spanish.
 function detectMultiGoal(storySection) {
-  const quiero = storySection.match(/^\s*[-*]?\s*(?:Quiero|I want)\s*:?\s*(.+)$/im);
+  const quiero = storySection.match(/^[^\S\n\r\u2028\u2029]*(?:[-*]\s*)?(?:Quiero|I want)\s*(?::\s*)?(\S.*)/im);
   if (!quiero) return null;
 
   const line = quiero[1].trim();
@@ -816,8 +828,12 @@ function detectMultiGoal(storySection) {
 }
 
 function hasWaiver(ambiguitySection, code) {
-  const pattern = new RegExp(`^\\s*-\\s*\\[x\\]\\s*${code}\\s*:\\s*\\S`, 'im');
+  const pattern = new RegExp(`^[^\\S\\n\\r\\u2028\\u2029]*-\\s*\\[x\\]\\s*${code}\\s*:\\s*\\S`, 'im');
   return pattern.test(ambiguitySection);
+}
+
+function hasOpenItem(section) {
+  return /^[^\S\n\r\u2028\u2029]*-\s*\[ \]/m.test(section);
 }
 
 // Structural checklist per contract type (BR-002).
@@ -842,12 +858,12 @@ function validateGateStructure(text, contractId, fileName) {
   }
 
   const ambiguity = extractSection(text, 'ambiguityLog');
-  if ((ambiguity.match(/^\s*-\s*\[ \]/gm) || []).length > 0) {
+  if (hasOpenItem(ambiguity)) {
     issues.push('Ambiguity Log has unresolved items (- [ ]).');
   }
 
   const assumptions = extractSection(text, 'inferredAssumptions');
-  if (assumptions && (assumptions.match(/^\s*-\s*\[ \]/gm) || []).length > 0) {
+  if (hasOpenItem(assumptions)) {
     issues.push('Inferred Assumptions has open items (- [ ]).');
   }
 
@@ -946,7 +962,7 @@ function collectTestCorpus(root, testDirs) {
     }
     // JUnit display names, and Java/Python test names (FEAT_0001_AC_001 reads as FEAT-0001-AC-001).
     for (const match of text.matchAll(/@DisplayName\s*\(\s*"([^"]+)"/g)) titles.push(match[1]);
-    for (const match of text.matchAll(/(?:\bvoid|^\s*(?:async\s+)?def)\s+(\w+)\s*\(/gm)) titles.push(match[1].replace(/_/g, '-'));
+    for (const match of text.matchAll(/(?:\bvoid|^[^\S\n\r\u2028\u2029]*(?:async\s+)?def)\s+(\w+)\s*\(/gm)) titles.push(match[1].replace(/_/g, '-'));
     files.push({ file: path.relative(root, full), text, titles });
   });
   return files;
@@ -1394,13 +1410,7 @@ function openLoop(contractId, filepath) {
 
   // Completion Map: reuse it when present, otherwise build and persist it from the
   // inference table in protocol/contract.md (FEAT-0007 Main Flow step 2).
-  const readMapLines = (source) => {
-    const match = source.match(/## Completion Map\n([\s\S]*?)(?:\n## |\n*$)/);
-    if (!match) return [];
-    return match[1].split('\n').map(l => l.trim()).filter(l => l.startsWith('# ') && l.includes('|'));
-  };
-
-  let mapLines = readMapLines(text);
+  let mapLines = completionMapLines(text);
 
   if (mapLines.length < 2) {
     const built = buildCompletionMap(text, contractId);
@@ -1417,7 +1427,7 @@ function openLoop(contractId, filepath) {
       : `${text.trimEnd()}\n\n## Completion Map\n${built}\n`;
 
     writeContractText(filepath, text);
-    mapLines = readMapLines(text);
+    mapLines = completionMapLines(text);
     // First build: store the baseline hashes so later edits can be reconciled.
     writeContractState(contractId, computeCriteriaHashes(text));
   }
@@ -1490,7 +1500,7 @@ ${evidence}
 }
 
 function readGitState() {
-  const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: PROJECT_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10000 }).trim();
+  const git = (...gitArgs) => runGit(PROJECT_ROOT, gitArgs, { timeout: 10000 });
   try {
     return { commit: git('rev-parse', '--short', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
   } catch (error) {
@@ -1978,10 +1988,11 @@ ${contractBody(type, args)}`;
         const statusMatch = content.match(/^#\s*Status:\s*(DRAFT|APPROVED|RESOLVED)\s*$/m);
         const modeMatch = content.match(/^#\s*Mode:\s*(GATE|LOOP)\s*$/m);
         const idMatch = content.match(/^#\s*ID:\s*(\S+)\s*$/m);
-        const titleMatch = content.match(/^#\s*CONTRACT:\s*(.+)$/m);
+        const titleMatch = content.match(/^#\s*CONTRACT:\s*(\S.*)$/m);
 
         // Progress comes from the Completion Map when it exists.
-        const mapItems = (content.match(/^#\s+[^|\n]+\|[^\n]*\|\s*(?:✅|⏳|❌)\s*$/gm) || []);
+        const mapItems = content.split('\n').map(line => line.trimEnd()).filter(line =>
+          /^#\s[^|]+\|/.test(line) && line.split('|').length > 2 && /\|\s*(?:✅|⏳|❌)$/.test(line));
         const done = mapItems.filter(line => line.trim().endsWith('✅')).length;
         const map = done > 0 ? parseCompletionMap(content) : null;
         const verified = map ? rowOrigins(idMatch ? idMatch[1] : file.replace(/\.md$/, ''), map.rows).filter(origin => origin === 'verified').length : 0;

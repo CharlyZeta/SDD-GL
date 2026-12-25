@@ -427,6 +427,8 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 
 Cada ✅ dice de dónde viene. **Verificado**: SDD-GL corrió el comando y guardó su código de salida y el commit. **Declarado**: alguien lo reportó con `sdd loop --pass`. La tasa de primera pasada usa solo pasos verificados y, sin ellos, dice "sin datos". `sdd verify` prueba que la suite pasó y que un test nombra el criterio, no que el test sea bueno.
 
+El comando lo define el entorno (`SDD_LOOP_CMD_<CAPA>`), después el `.sdd/config.json` del proyecto y después `npm test`; ningún argumento de las herramientas MCP puede fijarlo. Corre en una shell con los permisos de tu usuario, así que revisalo antes de ejecutar `sdd verify` en un repositorio ajeno.
+
 Todos aceptan `--json` (para CI) y `--root <dir>`. Los códigos de salida son estables: `0` sin hallazgos, `1` con hallazgos, `2` error de uso. Los comandos de lectura nunca crean archivos en el proyecto.
 
 ### Iniciar una nueva Funcionalidad (Feature)
@@ -846,6 +848,7 @@ sdd-gl/
 │   ├── dashboard-gen.js     ← Generador del dashboard (modo local y showcase público).
 │   ├── dashboard-ui.js      ← Estilos, íconos, gráficos y escape del dashboard (sin red ni scripts).
 │   ├── run-command.js       ← Ejecuta los comandos de verificación con límite de tiempo.
+│   ├── git.js               ← Ejecuta git desde carpetas del PATH fuera del proyecto, sin shell.
 │   └── sdd-gl-mcp-spec.md   ← Esquemas de tools y configuración por cliente.
 ├── assets/
 │   ├── sdd-gl-cover.png

@@ -43,8 +43,8 @@ function readContracts(root) {
     const text = readContractText(file);
     if (!isContractText(text)) return [];
     const id = header(text, 'ID') || name.replace(/\.md$/i, '');
-    const ambiguity = extractSection(text, 'ambiguityLog').split('\n').map(line => line.match(/^\s*-\s*\[ \]\s*(.+)$/)).find(Boolean);
-    return [{ id, file, text, title: header(text, 'CONTRACT') || id, status: header(text, 'Status'), ambiguity: ambiguity ? ambiguity[1] : null }];
+    const ambiguity = extractSection(text, 'ambiguityLog').split('\n').map(line => line.match(/^\s*-\s*\[ \](.+)$/)).find(Boolean);
+    return [{ id, file, text, title: header(text, 'CONTRACT') || id, status: header(text, 'Status'), ambiguity: ambiguity ? ambiguity[1].trimStart() || ' ' : null }];
   });
 }
 

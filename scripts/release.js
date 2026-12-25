@@ -100,7 +100,7 @@ function setVersion(version) {
     if (!protocolPattern().test(text)) throw new Error(`${relative} no declara la versión del protocolo`);
     fs.writeFileSync(
       file,
-      text.replace(protocolPattern(), match => match.replace(/\d+\.\d+\.\d+/, version)),
+      text.replace(protocolPattern(), (match, old) => match.replace(old, version)),
       'utf8'
     );
   }
