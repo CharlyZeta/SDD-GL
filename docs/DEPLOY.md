@@ -76,6 +76,28 @@ https://github.com/CharlyZeta/SDD-GL/actions
 
 ## 5. Publicar
 
+### Desde GitHub (recomendado)
+
+En <https://github.com/CharlyZeta/SDD-GL/actions/workflows/publish.yml>: **Run workflow**, rama `main`.
+
+El workflow corre la suite y `release.js --check`, y después publica con
+*trusted publishing*: no hay token guardado ni enlace que confirmar. Requiere,
+una sola vez, este alta en npmjs.com → `sdd-gl` → Settings → Trusted Publisher →
+GitHub Actions:
+
+| Campo | Valor |
+|---|---|
+| Organization or user | `CharlyZeta` |
+| Repository | `SDD-GL` |
+| Workflow filename | `publish.yml` |
+| Environment name | (vacío) |
+| Allowed actions | marcar `npm publish` |
+
+El alta vence si no se publica nada dentro de los 2 días. En ese caso se borra y
+se crea otra vez.
+
+### Desde la PC
+
 ```powershell
 npm publish
 ```

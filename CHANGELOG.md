@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **Releases are published from GitHub Actions** with npm trusted publishing: started by hand, from `main` only, with no stored token.
 - **The documentation says who defines the verification command** and that it runs in a shell with your permissions (FIX-0019).
 - **Every ✅ is either verified or declared**: verified when SDD-GL ran the command, declared when someone reported it with `sdd loop --pass`. `sdd status`, `sdd report`, the dashboard and `sdd_get_metrics` show both. Results recorded by earlier versions count as declared (FEAT-0041).
 - **The first-pass rate uses verified steps only.** Without them it is `null` in `.sdd/metrics.json` and `sdd_get_metrics`, and "sin datos" in the views. Projects that only declared results lose the percentage they used to see (FEAT-0041).

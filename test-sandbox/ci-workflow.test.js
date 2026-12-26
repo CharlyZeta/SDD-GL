@@ -133,3 +133,27 @@ describe('FEAT-0010 — Acceptance Criteria', () => {
     }
   });
 });
+
+describe('Publish workflow — npm trusted publishing', () => {
+  const file = path.join(REPO_ROOT, '.github', 'workflows', 'publish.yml');
+  const publish = fs.readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '');
+
+  test('publish.yml: runs only by hand and only from main', () => {
+    assert.match(publish, /^on:\s+workflow_dispatch:\s+permissions:/m);
+    assert.match(publish, /if: github\.ref == 'refs\/heads\/main'/);
+  });
+
+  test('publish.yml: uses OIDC, stores no token and pins every action', () => {
+    assert.match(publish, /id-token: write/);
+    assert.doesNotMatch(publish, /secrets\.|_TOKEN|contents: write/);
+    const refs = [...publish.matchAll(/uses:\s*\S+@(\S+)/g)].map(match => match[1]);
+    assert.strictEqual(refs.length, 2);
+    for (const ref of refs) assert.match(ref, /^[0-9a-f]{40}$/);
+  });
+
+  test('publish.yml: the suite and the release check run before publishing', () => {
+    assert.match(publish, /npm ci --ignore-scripts/);
+    assert.match(publish, /run: npm publish\s*$/m);
+    assert.match(rootManifest.scripts.prepublishOnly, /npm test && node scripts\/release\.js --check/);
+  });
+});
