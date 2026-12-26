@@ -43,3 +43,8 @@ jobs:
       # prepublishOnly runs the whole suite and the release check first.
       - name: Publish
         run: npm publish
+
+      # npm reports a refused trusted publisher as a plain 404; its log has the reason.
+      - name: Show why npm refused the publisher
+        if: failure()
+        run: grep -h "oidc" ~/.npm/_logs/*.log || echo "npm logged nothing about oidc"
