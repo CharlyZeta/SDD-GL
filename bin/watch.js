@@ -4,6 +4,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { stripVTControlCharacters } = require('node:util');
 const { isContractText, readContractText, parseCompletionMap, extractSection, rowOrigins, readRunEvents } = require('../mcp/server.js');
 
 const MAX_ATTEMPTS = 3;
@@ -11,8 +12,8 @@ const REFRESH_MS = 1000;
 const LAYER_LABELS = { functional: 'Pruebas', static: 'Estático', security: 'Seguridad', arch: 'Arquitect.' };
 
 // BR-004: contract titles and reasons are data; no control sequence may reach the terminal.
-const CONTROL_SEQUENCES = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-const clean = value => String(value).replace(/[\r\n\t]+/g, ' ').replace(CONTROL_SEQUENCES, '').trim();
+const INVISIBLE = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu; // control characters and text direction marks
+const clean = value => stripVTControlCharacters(String(value).replace(/[\r\n\t]+/g, ' ')).replace(INVISIBLE, '').trim();
 
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f300}-\u{1faff}]/u;
 const charWidth = char => (WIDE.test(char) ? 2 : 1);

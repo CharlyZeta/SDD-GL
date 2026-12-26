@@ -1,17 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0] — 2026-12-26
 
 ### Security
 
 - **A contract full of blank lines no longer hangs the tool**: reading some contracts took cubic or quadratic time. The affected patterns were rewritten and reading time now grows with the size of the file (FIX-0019).
 - **The project can no longer supply its own `git`**: it is looked up only in absolute `PATH` folders outside the project and run without a shell. Without one, the commands work as before, with no git data (FIX-0019).
-
-### Changed
-
-- **The documentation says who defines the verification command** and that it runs in a shell with your permissions (FIX-0019).
-
-## [0.7.0] — 2026-12-23
 
 ### Added
 
@@ -21,6 +15,7 @@
 
 ### Changed
 
+- **The documentation says who defines the verification command** and that it runs in a shell with your permissions (FIX-0019).
 - **Every ✅ is either verified or declared**: verified when SDD-GL ran the command, declared when someone reported it with `sdd loop --pass`. `sdd status`, `sdd report`, the dashboard and `sdd_get_metrics` show both. Results recorded by earlier versions count as declared (FEAT-0041).
 - **The first-pass rate uses verified steps only.** Without them it is `null` in `.sdd/metrics.json` and `sdd_get_metrics`, and "sin datos" in the views. Projects that only declared results lose the percentage they used to see (FEAT-0041).
 - **`verify: true` no longer assumes a command**: the static, security and architecture layers pointed to a file that only exists in this repository, and `npm test` now runs only if the project defines it. An item no test names stays open even when the suite passes (FEAT-0040).
@@ -28,6 +23,9 @@
 ### Fixed
 
 - **`sdd split` keeps the area**: the parts of `FIX-UI-001` are now `FIX-UI-002` onwards instead of taking numbers from the general series (FIX-0018).
+
+- **On Windows, a file another program holds for a moment no longer stops the tool**: saving metrics, contract state and usage is retried for up to one second, and a lasting lock ends with a message that names the file (FIX-0020).
+- **The demo project script never deletes files**: it refuses a target folder that is not empty. It is only in the repository, not in the npm package (FIX-0021).
 
 ## [0.6.7] — 2026-12-23
 

@@ -12,6 +12,7 @@
  * Usage:
  *   node test-sandbox/fixtures/demo-project.js [targetDir]
  *
+ * The target must be a new or empty folder: nothing is ever deleted.
  * Without a target it builds into a temporary directory and prints its path.
  * The generated project is never committed: it is a fixture, not source.
  */
@@ -502,8 +503,8 @@ function write(root, file, content) {
  */
 function buildFixtureProject(targetDir) {
   const root = targetDir ? path.resolve(targetDir) : fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-fixture-'));
-  fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
+  if (fs.readdirSync(root).length > 0) throw new Error(`la carpeta ${root} no está vacía: elegí una nueva o vacía`);
 
   write(root, 'package.json', `${JSON.stringify({
     name: 'tienda-demo',
@@ -614,6 +615,10 @@ module.exports = { buildFixtureProject, EDGE_CASES, CONTRACTS };
 
 if (require.main === module) {
   const target = process.argv[2];
-  const summary = buildFixtureProject(target);
-  console.log(JSON.stringify(summary, null, 2));
+  try {
+    console.log(JSON.stringify(buildFixtureProject(target), null, 2));
+  } catch (error) {
+    console.error(`fixture: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

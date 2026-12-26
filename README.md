@@ -267,7 +267,7 @@ The screenshot above comes from a throw-away fixture project that exercises the 
 
 ```bash
 node test-sandbox/fixtures/demo-project.js              # builds into a temp directory
-node test-sandbox/fixtures/demo-project.js ./my-demo    # or into a path you choose
+node test-sandbox/fixtures/demo-project.js ./my-demo    # or into a new or empty folder you choose
 ```
 
 The script prints the project root; open `.sdd/dashboard.html` inside it.

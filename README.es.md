@@ -268,7 +268,7 @@ La imagen de arriba sale de un proyecto fixture descartable que ejercita los cas
 
 ```bash
 node test-sandbox/fixtures/demo-project.js              # lo crea en un directorio temporal
-node test-sandbox/fixtures/demo-project.js ./mi-demo    # o en la ruta que elijas
+node test-sandbox/fixtures/demo-project.js ./mi-demo    # o en una carpeta nueva o vacía que elijas
 ```
 
 El script imprime la ruta del proyecto; abrí `.sdd/dashboard.html` dentro de él.

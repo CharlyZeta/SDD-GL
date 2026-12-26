@@ -20,7 +20,7 @@ function runMcpTest() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sdd-gl-e2e-'));
   const cleanupTmpRoot = () => fs.rmSync(tmpRoot, { recursive: true, force: true });
 
-  const server = spawn('node', [SERVER_PATH], {
+  const server = spawn(process.execPath, [SERVER_PATH], {
     stdio: ['pipe', 'pipe', 'inherit'],
     cwd: REPO_ROOT,
     env: { ...process.env, SDD_PROJECT_ROOT: tmpRoot }
@@ -185,7 +185,10 @@ function runMcpTest() {
     }
   }
 
-  executeFullLifecycle();
+  executeFullLifecycle().catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
 }
 
 runMcpTest();

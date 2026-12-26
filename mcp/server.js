@@ -254,12 +254,37 @@ function recomputeDerivedMetrics(metrics) {
 }
 
 // BR-003: atomic write (temp file + rename) so a crash never leaves a half file.
+// Windows refuses to replace a file while another program (an antivirus, an indexer) has it
+// open, usually for a few milliseconds (FIX-0020).
+const LOCKED = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const REPLACE_LIMIT_MS = 1000;
+const REPLACE_PAUSE_MS = 25;
+
+function replaceFile(file, content) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, content, 'utf8');
+  const deadline = Date.now() + REPLACE_LIMIT_MS;
+  for (;;) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (error) {
+      if (LOCKED.has(error.code) && Date.now() < deadline) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, REPLACE_PAUSE_MS);
+        continue;
+      }
+      fs.rmSync(tmp, { force: true });
+      const name = path.relative(PROJECT_ROOT, file).split(path.sep).join('/');
+      const why = LOCKED.has(error.code) ? `otro programa lo tiene abierto o no hay permiso (${error.code})` : error.message;
+      throw Object.assign(new Error(`No se pudo guardar ${name}: ${why}.`), { code: 'SDD_NOT_SAVED' });
+    }
+  }
+}
+
 function writeMetricsAtomic(metrics) {
   const dir = path.dirname(METRICS_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const tmp = `${METRICS_FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(metrics, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, METRICS_FILE);
+  replaceFile(METRICS_FILE, `${JSON.stringify(metrics, null, 2)}\n`);
 }
 
 function recordStepOutcome(layer, itemStatus, contractJustResolved, origin) {
@@ -579,9 +604,7 @@ function writeContractState(contractId, criteria) {
     updated_at: new Date().toISOString(),
     criteria
   };
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, file);
+  replaceFile(file, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 // Whitespace-normalized hash: re-indenting does not invalidate, rewording does.
@@ -1114,9 +1137,7 @@ function readUsage() {
 function writeUsageAtomic(usage) {
   const dir = path.dirname(USAGE_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const tmp = `${USAGE_FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(usage, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, USAGE_FILE);
+  replaceFile(USAGE_FILE, `${JSON.stringify(usage, null, 2)}\n`);
 }
 
 function recordToolCall(toolName, succeeded, meta = {}) {
@@ -1610,7 +1631,13 @@ function rowOrigins(contractId, rows, runsDir = SDD_RUNS_DIR) {
 }
 
 function handleToolCall(name, args, meta = {}) {
-  const result = dispatchToolCall(name, args);
+  let result;
+  try {
+    result = dispatchToolCall(name, args);
+  } catch (error) {
+    if (error.code !== 'SDD_NOT_SAVED') throw error;
+    result = { error: error.message };
+  }
 
   // Telemetry never creates project state: in an uninitialized project a read-only
   // call leaves the directory untouched, and SDD_TELEMETRY=off disables it entirely.

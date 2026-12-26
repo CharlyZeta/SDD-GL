@@ -1418,7 +1418,7 @@ function commandSplit() {
     } else {
       console.log(`✅ ${contractId} ya es atómico: ${plan.counts.businessRules} BR, ${plan.counts.acceptanceCriteria} AC, ${plan.counts.alternativeFlows} AF, ${plan.counts.entities} entidad(es).`);
     }
-    return 0;
+    return;
   }
 
   const [source] = findContractIds(contractId);
@@ -1431,7 +1431,7 @@ function commandSplit() {
     console.log(renderSplitPlan(plan, ids));
   }
 
-  if (!args.includes('--write')) return 0;
+  if (!args.includes('--write')) return;
 
   const parent = readContract(contractId);
   const gateMode = (parent.text.match(/^#\s*Gate-Mode:\s*(\w+)/m) || [])[1] || 'STRICT';
@@ -1489,7 +1489,6 @@ ${part.entity ? `- ${part.entity}` : '- [entidad]'}
   writeContractText(parent.path, parentText);
 
   if (!wantsJson) console.log(`\nBorradores creados: ${ids.join(', ')}`);
-  return 0;
 }
 
 function commandReconcile() {
@@ -1688,7 +1687,10 @@ const commands = {
   verify: commandVerify,
   watch: commandWatch,
   graph: commandGraph,
-  split: commandSplit,
+  split: () => {
+    commandSplit();
+    return 0;
+  },
   reconcile: commandReconcile,
   review: commandReview,
   dashboard: commandDashboard,
@@ -1713,5 +1715,11 @@ if (!Object.prototype.hasOwnProperty.call(commands, command)) {
   fail(`comando desconocido: ${command}\n\n${USAGE}`);
 }
 
-const exitCode = commands[command]();
+let exitCode;
+try {
+  exitCode = commands[command]();
+} catch (error) {
+  if (error.code !== 'SDD_NOT_SAVED') throw error;
+  fail(error.message);
+}
 if (exitCode !== undefined) process.exit(exitCode);
