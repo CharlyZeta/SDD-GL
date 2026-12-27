@@ -138,7 +138,7 @@ describe('FEAT-0016 — Business Rules', () => {
       layer_success_rates: { functional: 90, static: 100, security: 100, arch: 100 },
       counters: {
         steps_total: 8, steps_pass: 7, steps_fail: 1, steps_blocked: 0,
-        verified_steps: 8, verified_pass: 7, retries_total: 2, ambiguities_escalated: 0, contracts_resolved: 5
+        verified_steps: 8, verified_pass: 7, first_pass_items: 8, first_pass_ok: 7, retries_total: 2, ambiguities_escalated: 0, contracts_resolved: 5
       },
       per_layer: {
         functional: { steps: 4, pass: 3, fail: 1 },
@@ -161,7 +161,7 @@ describe('FEAT-0016 — Business Rules', () => {
     fs.mkdirSync(path.dirname(metricsPath), { recursive: true });
     fs.writeFileSync(metricsPath, JSON.stringify({
       schema_version: 1,
-      counters: { steps_total: 3, steps_pass: 2, steps_fail: 1, steps_blocked: 0, verified_steps: 3, verified_pass: 2, retries_total: 1, ambiguities_escalated: 0, contracts_resolved: 2 },
+      counters: { steps_total: 3, steps_pass: 2, steps_fail: 1, steps_blocked: 0, verified_steps: 3, verified_pass: 2, first_pass_items: 3, first_pass_ok: 2, retries_total: 1, ambiguities_escalated: 0, contracts_resolved: 2 },
       first_pass_quality_rate: 66.7
     }), 'utf8');
 
@@ -234,7 +234,7 @@ describe('FEAT-0016 — Acceptance Criteria', () => {
     fs.writeFileSync(metricsPath, JSON.stringify({
       schema_version: 1,
       first_pass_quality_rate: 75,
-      counters: { steps_total: 4, steps_pass: 3, steps_fail: 1, steps_blocked: 0, verified_steps: 4, verified_pass: 3, retries_total: 0, ambiguities_escalated: 0, contracts_resolved: 2 }
+      counters: { steps_total: 4, steps_pass: 3, steps_fail: 1, steps_blocked: 0, verified_steps: 4, verified_pass: 3, first_pass_items: 4, first_pass_ok: 3, retries_total: 0, ambiguities_escalated: 0, contracts_resolved: 2 }
     }), 'utf8');
 
     const result = handleToolCall('sdd_get_metrics', {});

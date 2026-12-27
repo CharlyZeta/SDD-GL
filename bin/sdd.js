@@ -72,10 +72,12 @@ Comandos:
   init                   Prepara el proyecto (--with-agents: orquestadores y adaptadores; --update: actualizarlos)
   status                 Estado de todos los contratos y progreso del mapa
   new "<título>"         Crea un contrato nuevo (--type FEAT|FIX, --area UI, --gate EXPRESS|STRICT)
+                         (--mini: solo intención y de 1 a 4 criterios, para cambios chicos)
   validate <ID>          Validación de Gate (checklist + contradicciones)
   next                   Qué hacer ahora (respeta dependencias)
   report <ID>            Informe de ejecución del contrato
-  approve <ID> --yes     Aprueba el contrato (HO-Gate) con huella del spec
+  approve <ID>           Ficha para decidir en una pantalla; --yes aprueba y guarda la huella del spec
+                         (--confirm-assumptions: confirma además los supuestos abiertos)
   loop <ID>              Reclama el próximo ítem (--item/--layer; --pass/--fail/--blocked para reportar)
   verify <ID>            Corre los comandos del proyecto y cierra los ítems que prueban
   watch [ID]             Panel de avance en la terminal (--once: lo imprime una vez)
@@ -252,6 +254,7 @@ function commandStatus() {
 
 // FEAT-0039 AF-03: an option `sdd new` does not know is an error, never ignored.
 const NEW_VALUE_OPTIONS = ['--type', '--area', '--gate', '--intent', '--root'];
+const NEW_FLAGS = ['--mini', '--json'];
 
 function parseNewTitle() {
   const words = [];
@@ -260,9 +263,9 @@ function parseNewTitle() {
     if (NEW_VALUE_OPTIONS.includes(arg)) {
       index += 1;
       if (args[index] === undefined || args[index].startsWith('--')) fail(`falta el valor de ${arg}`);
-    } else if (arg.startsWith('-') && arg !== '--json') {
-      fail(`opción desconocida para sdd new: ${arg} (opciones: ${NEW_VALUE_OPTIONS.join(', ')}, --json)`);
-    } else if (arg !== '--json') {
+    } else if (arg.startsWith('-') && !NEW_FLAGS.includes(arg)) {
+      fail(`opción desconocida para sdd new: ${arg} (opciones: ${[...NEW_VALUE_OPTIONS, ...NEW_FLAGS].join(', ')})`);
+    } else if (!NEW_FLAGS.includes(arg)) {
       words.push(arg);
     }
   }
@@ -274,7 +277,9 @@ function commandNew() {
   if (!title) fail('falta el título (sdd new "historia en una frase")');
 
   const type = (flagValue('--type') || 'FEAT').toUpperCase();
-  const gateMode = flagValue('--gate') || (type === 'FIX' ? 'EXPRESS' : 'STRICT');
+  const mini = args.includes('--mini');
+  if (mini && args.includes('--gate')) fail('--mini ya define el Gate: usalo sin --gate');
+  const gateMode = mini ? 'MINI' : flagValue('--gate') || (type === 'FIX' ? 'EXPRESS' : 'STRICT');
 
   const result = handleToolCall('sdd_create_contract', {
     title,
@@ -324,7 +329,7 @@ function commandValidate() {
     for (const contradiction of result.contradictions) console.log(`  - ${contradiction.reason}`);
   }
   if (result.status === 'READY_FOR_APPROVAL') {
-    console.log('\nSiguiente paso: si el humano aprueba, sdd approve ' + contractId + ' --yes');
+    console.log(`\nSiguiente paso: sdd approve ${contractId} muestra la ficha; con --yes se aprueba`);
   }
 
   return result.status === 'READY_FOR_APPROVAL' ? 0 : 1;
@@ -487,7 +492,7 @@ function commandReport() {
   lines.push('## Métricas del proyecto');
   lines.push('');
   const rate = metrics.first_pass_quality_rate;
-  lines.push(`- FPQR: ${rate === null ? 'sin datos (ningún paso verificado)' : `${rate}%`} · pasos: ${metrics.by_origin.verified.steps} verificados, ${metrics.by_origin.declared.steps} declarados`);
+  lines.push(`- FPQR: ${rate === null ? 'sin datos (ningún ítem reclamado y después verificado)' : `${rate}%`} · pasos: ${metrics.by_origin.verified.steps} verificados, ${metrics.by_origin.declared.steps} declarados`);
   lines.push(`- Reintentos promedio por contrato: ${metrics.average_retries}`);
   lines.push('');
 
@@ -890,6 +895,97 @@ function commandDoctor() {
 // Approve (HO-Gate from the terminal)
 // ---------------------------------------------------------------------------
 
+// FEAT-0044: the approval sheet. Criteria are shortened only as much as one screen needs;
+// open assumptions and problems are never shortened.
+const SHEET_LINES = 40;
+
+function wrapText(value, width, maxLines = Infinity) {
+  const lines = [''];
+  for (const word of value.split(' ')) {
+    const last = lines.length - 1;
+    if (lines[last] && lines[last].length + 1 + word.length > width) lines.push(word);
+    else lines[last] += (lines[last] ? ' ' : '') + word;
+  }
+  if (lines.length <= maxLines && lines.every(line => line.length <= width || maxLines === Infinity)) return lines;
+  const kept = lines.slice(0, maxLines);
+  kept[kept.length - 1] = `${kept[kept.length - 1].slice(0, width - 1)}…`;
+  return kept.map(line => (line.length > width ? `${line.slice(0, width - 1)}…` : line));
+}
+
+function renderSheet(summary, problems) {
+  const width = Math.max(60, Math.min(process.stdout.columns || 100, 120));
+  const draw = ([perCriterion, perItem]) => {
+    const out = [`${summary.contract_id} · ${summary.title}`];
+    const block = (label, value, limit) => {
+      if (!value) return;
+      wrapText(value, width - label.length - 1, limit).forEach((line, index) => out.push(`${index ? ' '.repeat(label.length) : label} ${line}`));
+    };
+    if (problems.length > 0) {
+      out.push('', `⛔ Falta resolver (${problems.length})`);
+      for (const problem of problems) block('  -', problem);
+    }
+    if (summary.open_assumptions.length > 0) {
+      out.push('', `⚠️  Supuestos por confirmar (${summary.open_assumptions.length})`);
+      for (const assumption of summary.open_assumptions) block('  -', assumption);
+    }
+    out.push('');
+    block('Problema:', summary.intent, perItem);
+    block('Quiero:', summary.goal, perItem);
+    block('Para:', summary.benefit, perItem);
+    for (const [label, list, limit] of [
+      ['Va a cumplir', summary.acceptance_criteria, perCriterion],
+      ['Reglas', summary.business_rules, perItem],
+      ['Casos alternativos', summary.alternative_flows, perItem]
+    ]) {
+      if (list.length === 0) continue;
+      out.push('', `${label} (${list.length})`);
+      for (const item of list) block(`  ${item.id}`, item.text, limit);
+    }
+    out.push('', `${summary.items_to_verify} ítems a verificar · ${summary.resolved_assumptions} supuestos ya resueltos · texto completo: ${summary.file}`);
+    return out;
+  };
+  // Criteria are shortened last: their result comes at the end. Two lines are kept for the
+  // closing command.
+  const steps = [[4, 4], [4, 2], [3, 1], [2, 1], [1, 1]].map(draw);
+  return (steps.find(lines => lines.length <= SHEET_LINES - 2) || steps[steps.length - 1]).join('\n');
+}
+
+function commandReviewSheet(contractId, source, validation, onlyAssumptions) {
+  const { specSummary, OPEN_ASSUMPTIONS_ISSUE } = require('../mcp/server.js');
+  const summary = specSummary(source.text, contractId, source.file);
+  const header = field => (source.text.match(new RegExp(`^#[ \\t]*${field}:[ \\t]*(\\S.*)$`, 'm')) || [])[1] || null;
+  const status = (header('Status') || '').trim();
+  const ready = validation.status === 'READY_FOR_APPROVAL';
+
+  if (status !== 'DRAFT') {
+    const by = header('Approved-By');
+    const when = header('Approved-At');
+    if (wantsJson) console.log(JSON.stringify({ contract_id: contractId, approved: false, reason: `already ${status}`, approved_by: by, approved_at: when, summary }, null, 2));
+    else console.log(`${contractId} ya está en ${status}${by ? `: lo aprobó ${by}${when ? ` el ${when}` : ''}` : ' (sin registro de quién lo aprobó)'}.`);
+    return 0;
+  }
+
+  if (wantsJson) {
+    console.log(JSON.stringify({
+      contract_id: contractId,
+      approved: false,
+      ...(ready ? { reason: 'confirmation required (--yes)' } : { validation }),
+      summary
+    }, null, 2));
+    return ready ? 2 : 1;
+  }
+
+  const problems = [
+    ...(validation.missing || []).filter(issue => issue !== OPEN_ASSUMPTIONS_ISSUE),
+    ...(validation.contradictions || []).map(item => item.reason)
+  ];
+  console.log(renderSheet(summary, problems));
+  if (ready) console.log(`\nPara aprobar: sdd approve ${contractId} --yes`);
+  else if (onlyAssumptions) console.log(`\nPara aprobar y confirmar esos supuestos: sdd approve ${contractId} --yes --confirm-assumptions`);
+  else console.log('\nTodavía no se puede aprobar.');
+  return ready ? 2 : 1;
+}
+
 function commandApprove() {
   const contractId = positional[1];
   if (!contractId) fail('falta el ID del contrato (sdd approve <ID>)');
@@ -898,23 +994,25 @@ function commandApprove() {
   if (!source) fail(`contrato ${contractId} no encontrado`);
 
   const validation = callTool('sdd_validate_gate', { contract_id: contractId }, 'approve', contractId);
-  if (validation.status !== 'READY_FOR_APPROVAL') {
+  const { confirmAssumptions, OPEN_ASSUMPTIONS_ISSUE } = require('../mcp/server.js');
+  const onlyAssumptions = validation.status === 'INCOMPLETE' && validation.missing.every(issue => issue === OPEN_ASSUMPTIONS_ISSUE);
+
+  // Without --yes nothing is ever written: the CLI shows what would be approved.
+  if (!args.includes('--yes')) return commandReviewSheet(contractId, source, validation, onlyAssumptions);
+
+  // FEAT-0044 BR-004: one yes covers the assumptions too, only when nothing else is missing.
+  const confirming = onlyAssumptions && args.includes('--confirm-assumptions');
+  if (confirming) source.text = confirmAssumptions(source.text);
+
+  if (validation.status !== 'READY_FOR_APPROVAL' && !confirming) {
     if (!wantsJson) {
       console.log(`⛔ ${contractId} no está listo para aprobar (${validation.status}).`);
       for (const issue of validation.missing || []) console.log(`  - ${issue}`);
+      if (onlyAssumptions) console.log('   si el humano los confirma: --yes --confirm-assumptions');
     } else {
       console.log(JSON.stringify({ contract_id: contractId, approved: false, validation }, null, 2));
     }
     return 1;
-  }
-
-  // Explicit confirmation: the CLI never approves silently.
-  if (!args.includes('--yes')) {
-    if (wantsJson) {
-      console.log(JSON.stringify({ contract_id: contractId, approved: false, reason: 'confirmation required (--yes)' }, null, 2));
-      return 2;
-    }
-    fail('la aprobación requiere confirmación explícita: agregá --yes');
   }
 
   // The same fingerprint the Loop checks before every step (FIX-0004 BR-001):
@@ -1219,6 +1317,7 @@ function commandLoop() {
   console.log(`   criterio: ${claim.criterion || '(ver el contrato)'}`);
   console.log(`   agente: ${claim.agent} - test: ${claim.test_id}`);
   console.log(`\n   ${claim.next_action}`);
+  console.log(`\n----- contexto para el agente -----\n${claim.context}\n----- fin del contexto -----`);
   console.log(`\n   Al terminar:  sdd loop ${contractId} --pass --evidence "resultado"`);
   console.log(`   Si falla:     sdd loop ${contractId} --fail --evidence "salida"`);
   console.log(`   Si bloquea:   sdd loop ${contractId} --blocked "que decision falta"`);
@@ -1235,21 +1334,35 @@ function readCriteria(text) {
   const lines = text.split(/\r?\n/);
 
   const section = names => {
+    // The template nests the alternative flows under the use case, as a level 3 heading.
     const start = lines.findIndex(line =>
-      names.some(name => line.trim().toLowerCase() === ('## ' + name).toLowerCase())
+      names.some(name => ['## ', '### '].some(mark => line.trim().toLowerCase() === (mark + name).toLowerCase()))
     );
     if (start === -1) return [];
+    const end = lines[start].trim().startsWith('### ') ? /^#{2,3} / : /^## /;
     const out = [];
-    for (let index = start + 1; index < lines.length && !lines[index].startsWith('## '); index += 1) {
+    for (let index = start + 1; index < lines.length && !end.test(lines[index]); index += 1) {
       out.push(lines[index]);
     }
     return out;
   };
 
-  const collect = (names, prefix) => section(names)
-    .map(line => line.trim())
-    .filter(line => new RegExp('^- ' + prefix + '-\\d+:').test(line))
-    .map(line => ({ id: line.match(new RegExp(prefix + '-\\d+'))[0], line }));
+  const collect = (names, prefix) => {
+    const items = [];
+    let current = null;
+    for (const line of section(names)) {
+      const id = line.trim().match(new RegExp('^- (' + prefix + '-\\d+):'));
+      if (id) {
+        current = { id: id[1], line: line.trim() };
+        items.push(current);
+      } else if (current && /^\s+\S/.test(line)) {
+        current.line += '\n' + line.trimEnd(); // a criterion may continue on indented lines
+      } else {
+        current = null;
+      }
+    }
+    return items;
+  };
 
   const entities = section(['Entities Affected', 'Entidades Afectadas'])
     .map(line => line.trim())
@@ -1303,12 +1416,13 @@ function splitByEntity(criteria) {
 }
 
 function chunkByBudget(criteria) {
-  const total = criteria.businessRules.length + criteria.acceptanceCriteria.length;
+  const total = criteria.businessRules.length + criteria.acceptanceCriteria.length + criteria.alternativeFlows.length;
   if (total === 0) return [];
 
   const parts = Math.max(
     Math.ceil(criteria.businessRules.length / SPLIT_BUDGET.businessRules),
     Math.ceil(criteria.acceptanceCriteria.length / SPLIT_BUDGET.acceptanceCriteria),
+    Math.ceil(criteria.alternativeFlows.length / SPLIT_BUDGET.alternativeFlows),
     2
   );
 
@@ -1400,7 +1514,7 @@ function renderSplitPlan(plan, ids) {
   });
 
   lines.push('');
-  lines.push('Cada parte conserva la User Story del padre y necesita una propia antes de aprobarse.');
+  lines.push('Cada parte conserva Como y Para del padre; su objetivo (Quiero) hay que definirlo antes de aprobarla.');
   lines.push('Agregá --write para crear los borradores.');
   return lines.join('\n');
 }
@@ -1434,11 +1548,40 @@ function commandSplit() {
   if (!args.includes('--write')) return;
 
   const parent = readContract(contractId);
-  const gateMode = (parent.text.match(/^#\s*Gate-Mode:\s*(\w+)/m) || [])[1] || 'STRICT';
+  const isFix = source.type === 'FIX';
+  const parentMode = (parent.text.match(/^#\s*Gate-Mode:\s*(\w+)/m) || [])[1] || 'STRICT';
+  const gateMode = parentMode !== 'MINI' ? parentMode : isFix ? 'EXPRESS' : 'STRICT'; // the parts are full contracts
+
+  const { extractSection } = require('../mcp/server.js');
+  const storyLine = name => {
+    const match = extractSection(parent.text, 'userStory').match(new RegExp(`^-[ \\t]*(?:${name})\\b[ \\t]*:?[ \\t]*(\\S.*)$`, 'm'));
+    return match ? match[1].trim() : null;
+  };
+  const goal = storyLine('Quiero|I want');
+  const story = `- Como: ${storyLine('Como|As an?') || '[completar]'}
+- Quiero: [completar: el objetivo de esta parte${goal ? `; el del padre es: ${goal}` : ''}]
+- Para: ${storyLine('Para|So that') || '[completar]'}`;
 
   plan.parts.forEach((part, index) => {
     const id = ids[index];
     const label = part.entity ? part.entity.split(':')[0].replace(/[`*]/g, '').trim() : `parte ${index + 1} de ${plan.parts.length}`;
+    const lines = list => list.map(item => item.line).join('\n');
+    const copied = (heading, key = heading) => `## ${heading}\n${extractSection(parent.text, key).trim() || '[completar]'}`;
+    // FIX-0022: a part keeps the structure of its type; a bug is the same one in every part.
+    const flow = isFix
+      ? [copied('Reproduction Steps', 'flow'), copied('Current Behavior'), copied('Expected Behavior'),
+          ...(part.alternativeFlows.length ? [`## Alternative Flows\n${lines(part.alternativeFlows)}`] : [])].join('\n\n')
+      : `## Use Case
+**Actor:** [completar]
+**Goal:** ${label}
+
+### Main Flow
+1. [completar el flujo de esta parte]
+2. [completar]
+3. [completar]
+
+### Alternative Flows
+${lines(part.alternativeFlows) || '- AF-01: [completar: condición -> resultado]'}`;
     const body = `# CONTRACT: ${label}
 # ID: ${id}
 # Status: DRAFT
@@ -1450,24 +1593,12 @@ function commandSplit() {
 Parte ${index + 1} de ${plan.parts.length} del contrato ${contractId}: ${label}.
 
 ## User Story
-- Como: [completar]
-- Quiero: ${label}
-- Para: [completar]
+${story}
 
-## Use Case
-**Actor:** [completar]
-**Goal:** ${label}
-
-### Main Flow
-1. [completar el flujo de esta parte]
-2. [completar]
-3. [completar]
-
-### Alternative Flows
-${part.alternativeFlows.length ? part.alternativeFlows.map(item => item.line).join('\n') : '- AF-01: [condición] -> [resultado]'}
+${flow}
 
 ## Business Rules
-${part.businessRules.length ? part.businessRules.map(item => item.line).join('\n') : '- BR-001: [invariante verificable]'}
+${lines(part.businessRules) || (isFix ? '- (ninguna)' : '- BR-001: [completar: invariante verificable]')}
 
 ## Acceptance Criteria
 ${part.acceptanceCriteria.length ? part.acceptanceCriteria.map(item => item.line).join('\n') : '- AC-001: GIVEN [contexto] WHEN [acción] THEN [resultado esperado]'}

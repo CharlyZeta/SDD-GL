@@ -49,8 +49,8 @@ describe('FEAT-0041 — verified or declared', () => {
     p.run('dashboard');
     const html = p.read('.sdd/dashboard.html').replace(/<[^>]+>/g, '');
     assert.match(html, /Verificados: 1 · declarados: 1/);
-    assert.match(html, /Solo pasos verificados: 1 · declarados: 1/);
-    assert.match(html, /100%/);
+    assert.match(html, /Pasos verificados: 1 · declarados: 1/);
+    assert.match(html, /sin datos/, "FIX-0023: nothing was claimed before verifying");
   });
 
   test('FEAT-0041 AC-003 / BR-001: the wording of a manual report does not make it verified', () => {

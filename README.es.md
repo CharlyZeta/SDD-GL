@@ -3,7 +3,7 @@
 ![SDD-GL Portada](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.7.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.0-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -115,6 +115,7 @@ flowchart TD
 > Para eliminar la *fatiga de revisión de specs*, SDD-GL v0.3.0 soporta dos modos de gobernanza:
 > - **⚡ `GATE-EXPRESS`**: Utilizado automáticamente para correcciones de bugs (`FIX-XXXX`) y features atómicas. Genera todas las secciones y validaciones de consistencia en **1 solo paso** para una aprobación humana inmediata.
 > - **🛡️ `GATE-STRICT`**: Reservado para features de dominio complejo (`FEAT-XXXX`) con múltiples entidades. Guía al desarrollador sección por sección a través de puntos de control de diseño progresivos.
+> - **`MINI`**: Solo si se pide (`sdd new --mini`), para cambios chicos: una intención y de 1 a 4 criterios de aceptación. La aprobación, la huella, la evidencia y las capas static, security y arch son las mismas.
 
 > [!NOTE]
 > **Glass Box Loop (Telemetría y Auditoría Transparente)**:
@@ -228,7 +229,7 @@ Los asistentes de IA tradicionales solo comprueban si el código compila o pasan
 - Expone 8 herramientas estandarizadas: `sdd_create_contract`, `sdd_validate_gate`, `sdd_step_loop`, `sdd_log_ambiguity`, `sdd_get_status`, `sdd_get_metrics`, `sdd_audit_traceability` y `sdd_generate_dashboard`.
 
 ### 5. 📈 Métricas Cuantificadas y Auditoría de Trazabilidad Continua
-- **Tasa de Calidad en Primer Pase (FPQR)**: Mide el porcentaje de contratos completados a la primera sin reescalaciones con `/sdd-metrics`.
+- **Tasa de Calidad en Primer Pase (FPQR)**: De los ítems reclamados y después verificados, qué parte pasó al primer intento, con `/sdd-metrics`.
 - **Auditoría de Trazabilidad**: Escaneo continuo con `/sdd-audit` para detectar especificaciones huérfanas o lógica de dominio no asociada a un contrato.
 - **Trazas de Auditoría Glass Box**: Cada micro-paso de ejecución se guarda de forma transparente en `.sdd/runs/` con diffs, logs y fundamentaciones técnicas.
 
@@ -402,12 +403,13 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 | `sdd init [--with-agents [--update]]` | prepara el proyecto (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` además copia los orquestadores, el protocolo y los adaptadores; `--update` actualiza las plantillas que no editaste y lista las que sí; `--private` deja los contratos fuera de git |
 | `sdd doctor` | diagnóstico de la instalación con OK / WARN / FAIL y cómo corregir cada hallazgo |
 | `sdd status` | todos los contratos con estado, modo y progreso del Completion Map |
-| `sdd new "historia"` | crea un contrato (`--type FEAT\|FIX`, `--area UI` para `FIX-UI-001`, `--gate EXPRESS\|STRICT`) |
+| `sdd new "historia"` | crea un contrato (`--type FEAT\|FIX`, `--area UI` para `FIX-UI-001`, `--gate EXPRESS\|STRICT`, o `--mini` para un cambio chico: una intención y de 1 a 4 criterios, con la misma aprobación y los mismos controles) |
 | `sdd validate <ID>` | checklist de Gate + contradicciones BR↔AC + atomicidad (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | qué hacer ahora, respetando `depends_on` |
-| `sdd loop <ID>` | reclama el próximo ítem y entrega su contexto al agente (`--pass`/`--fail`/`--blocked` para reportar); `--pass` exige `--evidence` con la salida real, y `--blocked` sin `--item` bloquea el ítem en curso |
+| `sdd loop <ID>` | reclama el próximo ítem y entrega al agente solo el contexto de ese ítem (criterio, reglas, entidades y supuestos), no el contrato completo (`--pass`/`--fail`/`--blocked` para reportar); `--pass` exige `--evidence` con la salida real, y `--blocked` sin `--item` bloquea el ítem en curso |
 | `sdd graph` | orden de ejecución según `depends_on`, ciclos y dependencias inexistentes |
-| `sdd approve <ID> --yes` | HO-Gate desde la terminal: registra aprobador, fecha y hash del spec; si la spec cambia después, el Loop se niega a correr y devuelve el contrato al Gate |
+| `sdd approve <ID>` | ficha de una pantalla para decidir: objetivo, criterios, reglas y supuestos abiertos; no modifica nada |
+| `sdd approve <ID> --yes` | HO-Gate desde la terminal: registra aprobador, fecha y hash del spec; si la spec cambia después, el Loop se niega a correr y devuelve el contrato al Gate. `--confirm-assumptions` confirma además los supuestos abiertos |
 | `sdd split <ID>` | propone el corte de un contrato sobredimensionado (`--write` crea los borradores) |
 | `sdd reconcile <ID>` | reabre solo los ítems cuyo criterio cambió en el spec |
 | `sdd review` | heatmap de cobertura por contrato: qué BR/AC tienen test y cuáles quedan huérfanos (mismo corpus y regla que `sdd_audit_traceability` por MCP; lee `test_dirs` y `source_dirs` de `.sdd/config.json`) |
@@ -425,7 +427,7 @@ El mismo core está disponible como CLI, así SDD-GL funciona en una terminal o 
 { "commands": { "functional": "mvn -q test", "static": "npm run lint" } }
 ```
 
-Cada ✅ dice de dónde viene. **Verificado**: SDD-GL corrió el comando y guardó su código de salida y el commit. **Declarado**: alguien lo reportó con `sdd loop --pass`. La tasa de primera pasada usa solo pasos verificados y, sin ellos, dice "sin datos". `sdd verify` prueba que la suite pasó y que un test nombra el criterio, no que el test sea bueno.
+Cada ✅ dice de dónde viene. **Verificado**: SDD-GL corrió el comando y guardó su código de salida y el commit. **Declarado**: alguien lo reportó con `sdd loop --pass`. La tasa de primera pasada cuenta los ítems reclamados con `sdd loop` y después verificados, cada uno una sola vez y con su primer resultado; uno que falló antes no cuenta como primera pasada, y sin ítems reclamados dice "sin datos". `sdd verify` prueba que la suite pasó y que un test nombra el criterio, no que el test sea bueno.
 
 El comando lo define el entorno (`SDD_LOOP_CMD_<CAPA>`), después el `.sdd/config.json` del proyecto y después `npm test`; ningún argumento de las herramientas MCP puede fijarlo. Corre en una shell con los permisos de tu usuario, así que revisalo antes de ejecutar `sdd verify` en un repositorio ajeno.
 

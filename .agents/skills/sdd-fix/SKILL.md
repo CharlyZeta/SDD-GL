@@ -26,6 +26,7 @@ Start a FIX work item. Minimal Gate — User Story, Reproduction Steps and AC-00
 1. Create the contract with the core, which assigns the ID and the current structure:
    `sdd new "bug description" --type FIX` (or the MCP tool `sdd_create_contract`).
    If the project numbers by area, add `--area UI` → `FIX-UI-001`.
+   For a small change with no business rules and up to 4 criteria, offer `--mini`: only an intent and criteria.
    If neither is available → tell the user to run `npm install -g sdd-gl` and stop. Never write
    the contract by hand: the structure the Gate requires lives in the core.
 2. Fill in only what the description states. Record each inference as `- [ ] AS-XX` in
@@ -56,7 +57,7 @@ Start a FIX work item. Minimal Gate — User Story, Reproduction Steps and AC-00
          (must fail today and pass after the fix)
 
 🔎 Check with: sdd validate FIX-XXXX
-⏸️  When ready: sdd approve FIX-XXXX --yes
+⏸️  To decide: sdd approve FIX-XXXX · to approve: sdd approve FIX-XXXX --yes
 ```
 
 Approval is a human decision: run `sdd approve` only after an explicit yes from the human for

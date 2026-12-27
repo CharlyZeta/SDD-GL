@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator (Antigravity)
 
-**Protocol version: 0.7.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Protocol version: 0.8.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 For Claude Code, see CLAUDE.md.
 
 ## Identity
@@ -41,6 +41,9 @@ file with `# ID:` **and** `# Status:` in its header.
 ---
 
 ## Gate: what must be true before asking for approval
+
+To ask for approval, show the human the output of `sdd approve <ID>` (without `--yes` it changes nothing), not a
+summary of your own. Add `--confirm-assumptions` only when the human's yes includes those assumptions.
 
 A contract is approvable only when `sdd validate <ID>` exits 0 with
 `READY_FOR_APPROVAL`. The Gate enforces, on `DRAFT` only:
@@ -101,11 +104,13 @@ The sdd-loop skill delegates internally to:
 ## Context passed to each skill
 
 Every skill invocation includes:
-- The full Contract (`contracts/[ID].md`)
-- The active protocol file (`protocol/gate.md` or `protocol/loop.md`)
+- In Loop: the **item context** returned by `sdd loop <ID>` (or `context` in `sdd_step_loop`), without adding the
+  Contract, `protocol/loop.md` or the map. It is enough for the item and takes far fewer tokens
+- The full Contract (`contracts/[ID].md`) only in Gate, for sdd-reviewer-agent to analyze the third failure, or
+  when the subagent asks for it
+- In Gate: `protocol/gate.md`
 - `protocol/interop.md` when Interop Mode is active (precedence, "ask" routing,
   traceability anchor, ceremonial no-trim, closing subordination)
-- The Completion Map current state (Loop only)
 - `stack.md` if present in project root
 
 ---
@@ -127,9 +132,11 @@ Every skill invocation includes:
 ```
 sdd init                 Scaffold .sdd/, contracts/ and the config (--with-agents: orchestrators + adapters; --update: refresh them)
 sdd status               Every contract with type, state, mode and progress
-sdd new <title>          New contract (--type FEAT|FIX; --area UI: FIX-UI-001)
+sdd new <title>          New contract (--type FEAT|FIX; --area UI: FIX-UI-001; --mini: small change, 1 to 4 AC)
 sdd validate <ID>        Gate verdict; exit 0 only when READY
-sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (only after an explicit human yes; records a spec hash)
+sdd approve <ID>         One-screen sheet to decide; changes nothing
+sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (only after an explicit human yes; records a spec hash;
+                         --confirm-assumptions confirms the open assumptions)
 sdd next                 Ordered next actions
 sdd loop <ID>            Claim / report an item
 sdd verify <ID>          Run the project commands and close what they prove

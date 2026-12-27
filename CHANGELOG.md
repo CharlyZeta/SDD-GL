@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0] — 2026-12-27
+
+### Added
+
+- **A claimed item comes with its own context**: `sdd loop` and `sdd_step_loop` return the criterion, the rules, the entities and the assumptions, copied from the spec. Orchestrators pass that on instead of the whole contract plus `protocol/loop.md`. Measured over the 517 items of this repository's contracts, it takes 18% of the characters (FEAT-0043).
+- **`sdd approve <ID>` shows a one-screen sheet** with the goal, criteria, rules and open assumptions, and changes nothing. `--yes --confirm-assumptions` approves and confirms the open assumptions in one step (FEAT-0044).
+- **Mini contracts**: `sdd new "title" --mini` asks for an intent and 1 to 4 acceptance criteria. Approval, spec hash, evidence and the static, security and arch layers stay the same (FEAT-0045).
+
+### Changed
+
+- **The first-pass rate counts only items claimed and then verified**, each one once. Until there are some it reads "sin datos", also in projects that had a number with 0.7.0; the totals are kept (FIX-0023).
+- `sdd approve <ID>` without `--yes` on an approved contract says who approved it and when, and exits 0.
+
+### Fixed
+
+- **The first-pass rate read 100% after failed verifications**: a failure counted only for claimed items and a success for all of them (FIX-0023).
+- **`sdd split` gave a bugfix the structure of a feature** and lost the parent's story, steps and behaviors (FIX-0022).
+- **`sdd split` dropped the alternative flows** of contracts made with the current template, without a warning, and the indented lines of any criterion (FIX-0024).
+
 ## [0.7.0] — 2026-12-26
 
 ### Security

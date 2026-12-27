@@ -28,14 +28,16 @@ If Status is APPROVED and Mode is LOOP → do not activate. Tell the user to use
 
 1. Read the target Contract from `contracts/[ID].md`
 2. Determine the Gate mode:
-   - Read `# Gate-Mode: EXPRESS | STRICT` (if omitted, default to `EXPRESS` for `FIX-XXXX` and `STRICT` for `FEAT-XXXX`).
+   - Read `# Gate-Mode: EXPRESS | STRICT | MINI` (if omitted, default to `EXPRESS` for `FIX-XXXX` and `STRICT` for `FEAT-XXXX`).
 3. Execute according to Gate mode:
    - **If `GATE-EXPRESS`**: Complete all missing sections of the checklist in a single pass, run the consistency check, and present the pre-approval summary immediately (zero spec fatigue).
+   - **If `MINI`**: like EXPRESS, but only Intent and 1 to 4 AC are required. On `MINI_EXCEEDED` → turn it into EXPRESS.
    - **If `GATE-STRICT`**: Run the checklist one section at a time. If a section is incomplete → complete it and STOP.
 4. Run consistency check (BR vs AC contradictions, unverifiable criteria, unresolved Ambiguity Log items)
 5. If contradiction found → write to Ambiguity Log and STOP. Present options to the human.
-6. If Contract is complete and consistent → present summary and ask the human to approve.
-   Only after an explicit yes for this contract: `sdd approve <ID> --yes`
+6. If Contract is complete and consistent → show the output of `sdd approve <ID>` (it changes nothing) and ask the human to approve.
+   Only after an explicit yes for this contract: `sdd approve <ID> --yes`, plus `--confirm-assumptions` when that yes
+   includes the open assumptions shown
 
 ## What Gate never does
 - Generate implementation code or tests

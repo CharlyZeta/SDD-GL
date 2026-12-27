@@ -50,7 +50,9 @@ El Loop escribe el estado en disco **antes y después** de ejecutar cada ítem y
 Secuencia por ítem y capa:
 1. Seleccionar primer ítem `❌` o `⏳` del Completion Map
 2. Escribir `⏳` en el Contract → **persistir en disco**
-3. Delegar al agente según la capa (`functional` → `tester`, `static`/`security`/`arch` → `verifier`)
+3. Delegar al agente según la capa (`functional` → `tester`, `static`/`security`/`arch` → `verifier`), con el
+   contexto del ítem que devuelve `sdd loop <ID>`. El contrato completo va solo a `reviewer-agent` en el tercer
+   fallo o cuando el agente lo pide
 4. Si el agente retorna `BLOCKED` o `NOT_WRITABLE` → escalar de inmediato a Gate (ver sección Ambigüedad)
 5. Si la verificación pasa → escribir `✅` → **persistir en disco** → continuar.
    Usar `sdd verify <ID>`: corre una vez el comando de cada capa y cierra todos los ítems que esa

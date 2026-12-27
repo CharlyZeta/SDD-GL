@@ -1,6 +1,6 @@
 # SDD-GL Orchestrator
 
-**Versión del protocolo: 0.7.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
+**Versión del protocolo: 0.8.0** · `protocol/contract.md` · `protocol/gate.md` · `protocol/loop.md`
 Para Antigravity/Antigravity CLI, ver AGENTS.md.
 
 ## Identidad
@@ -43,6 +43,9 @@ sin cliente.
 ---
 
 ## Gate: qué tiene que cumplirse antes de pedir aprobación
+
+Para pedir la aprobación, mostrá al humano la salida de `sdd approve <ID>` (sin `--yes` no modifica nada), no un
+resumen propio. `--confirm-assumptions` se agrega solo si el sí del humano incluye esos supuestos.
 
 Un contrato es aprobable solo si `sdd validate <ID>` sale 0 con `READY_FOR_APPROVAL`.
 El Gate aplica, únicamente sobre `DRAFT`:
@@ -103,14 +106,16 @@ waiver explícito `STORY-OK` / `BUDGET-OK` en el Ambiguity Log.
 ## Contexto que el orquestador pasa a cada agente
 
 En cada invocación el agente recibe:
-- El Contract completo (`contracts/[ID].md`)
-- El protocolo activo (`protocol/gate.md` o `protocol/loop.md`)
+- En Loop: el **contexto del ítem** que devuelve `sdd loop <ID>` (o `context` en `sdd_step_loop`), sin agregar el
+  contrato, `protocol/loop.md` ni el mapa. Alcanza para el ítem y gasta muchos menos tokens
+- El Contract completo (`contracts/[ID].md`) solo en Gate, para que reviewer-agent analice el tercer fallo, o
+  cuando el agente lo pide
+- En Gate: `protocol/gate.md`
 - `protocol/interop.md` cuando el Modo Interop está activo (precedencia, enrutado de
   "ask", ancla de trazabilidad, no-recorte del ceremonial, subordinación del cierre)
-- El Completion Map actualizado (solo en Loop)
 - El stack del proyecto (leído de `stack.md` si existe)
 
-El agente nunca lee el Contract por su cuenta. El orquestador siempre se lo entrega.
+El orquestador entrega el contexto; si al agente no le alcanza, el propio contexto dice dónde está el contrato.
 
 ---
 
@@ -146,9 +151,11 @@ El agente nunca lee el Contract por su cuenta. El orquestador siempre se lo entr
 ```
 sdd init                 Crea .sdd/, contracts/ y la configuración (--with-agents: orquestadores + adaptadores; --update: actualizarlos)
 sdd status               Cada contrato con tipo, estado, modo y progreso
-sdd new <título>         Contrato nuevo (--type FEAT|FIX; --area UI: FIX-UI-001)
+sdd new <título>         Contrato nuevo (--type FEAT|FIX; --area UI: FIX-UI-001; --mini: cambio chico, 1 a 4 AC)
 sdd validate <ID>        Veredicto del Gate; exit 0 solo si READY
-sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (solo con un sí explícito del humano; registra hash del spec)
+sdd approve <ID>         Ficha de una pantalla para decidir; no modifica nada
+sdd approve <ID> --yes   DRAFT → APPROVED/LOOP (solo con un sí explícito del humano; registra hash del spec;
+                         --confirm-assumptions confirma los supuestos abiertos)
 sdd next                 Próximas acciones ordenadas
 sdd loop <ID>            Reclamar / reportar un ítem
 sdd verify <ID>          Correr los comandos del proyecto y cerrar lo que prueban

@@ -188,6 +188,8 @@ function defaultMetrics() {
       steps_blocked: 0,
       verified_steps: 0,
       verified_pass: 0,
+      first_pass_items: 0,
+      first_pass_ok: 0,
       retries_total: 0,
       ambiguities_escalated: 0,
       contracts_resolved: 0
@@ -205,8 +207,9 @@ function mergeMetrics(parsed) {
     counters: { ...base.counters, ...(parsed.counters || {}) },
     per_layer: { ...base.per_layer, ...(parsed.per_layer || {}) }
   };
-  // FEAT-0041 BR-003: a rate built only from declared steps says nothing about quality.
-  if (!merged.counters.verified_steps) merged.first_pass_quality_rate = null;
+  // FIX-0023 BR-003: the rate needs items claimed and then verified; ledgers written before
+  // that count existed keep their totals and have no rate.
+  if (!merged.counters.first_pass_items) merged.first_pass_quality_rate = null;
   return merged;
 }
 
@@ -238,7 +241,7 @@ function recomputeDerivedMetrics(metrics) {
   const ratio = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
   const counters = metrics.counters;
 
-  metrics.first_pass_quality_rate = counters.verified_steps > 0 ? ratio(counters.verified_pass, counters.verified_steps) : null;
+  metrics.first_pass_quality_rate = counters.first_pass_items > 0 ? ratio(counters.first_pass_ok, counters.first_pass_items) : null;
   metrics.average_retries = counters.contracts_resolved > 0
     ? Math.round((counters.retries_total / counters.contracts_resolved) * 100) / 100
     : 0;
@@ -287,7 +290,22 @@ function writeMetricsAtomic(metrics) {
   replaceFile(METRICS_FILE, `${JSON.stringify(metrics, null, 2)}\n`);
 }
 
-function recordStepOutcome(layer, itemStatus, contractJustResolved, origin) {
+// FIX-0023: an item enters the first-pass rate once, with its first verified result after a
+// claim. Returns null when this result does not enter, else whether it passed first time.
+function firstPassOutcome(contractId, row, itemStatus) {
+  let claimed = false;
+  let failed = false;
+  for (const event of readRunEvents(contractId)) {
+    if (event.item !== row.name || event.test_id !== row.testId) continue;
+    if (event.event === 'CLAIM') claimed = true;
+    if (event.event !== 'RESULT') continue;
+    if (claimed && event.origin === 'verified') return null;
+    if (event.result === 'FAIL') failed = true;
+  }
+  return claimed ? itemStatus === 'PASS' && !failed : null;
+}
+
+function recordStepOutcome(layer, itemStatus, contractJustResolved, origin, firstPass = null) {
   const { metrics } = readMetrics();
   const bucket = metrics.per_layer[layer] || { steps: 0, pass: 0, fail: 0 };
 
@@ -296,6 +314,10 @@ function recordStepOutcome(layer, itemStatus, contractJustResolved, origin) {
   if (origin === 'verified') {
     metrics.counters.verified_steps += 1;
     if (itemStatus === 'PASS') metrics.counters.verified_pass += 1;
+  }
+  if (firstPass !== null) {
+    metrics.counters.first_pass_items += 1;
+    if (firstPass) metrics.counters.first_pass_ok += 1;
   }
 
   if (itemStatus === 'PASS') {
@@ -455,6 +477,13 @@ function readHeaderField(text, field) {
   return match ? match[1].toUpperCase() : null;
 }
 
+// FEAT-0045: a mini contract has an intent and 1 to 4 acceptance criteria, nothing else.
+const MINI_MAX_CRITERIA = 4;
+
+function isMini(text) {
+  return readHeaderField(text, 'Gate-Mode') === 'MINI';
+}
+
 function isLoopEnabled(text) {
   return readHeaderField(text, 'Status') === 'APPROVED' && readHeaderField(text, 'Mode') === 'LOOP';
 }
@@ -466,7 +495,8 @@ function isLoopEnabled(text) {
 const APPROVAL_HASH_FORMAT = '2';
 const APPROVAL_HEADER = /^#\s*(Status|Mode|Approved-By|Approved-At|Approved-Hash|Approved-Hash-Format):/;
 
-function computeSpecFingerprint(text) {
+// The spec alone: no approval header, Ambiguity Log or Completion Map.
+function specText(text) {
   const kept = [];
   let skipping = false;
   for (const line of String(text).replace(/\r\n/g, '\n').split('\n')) {
@@ -476,7 +506,11 @@ function computeSpecFingerprint(text) {
     if (skipping || APPROVAL_HEADER.test(line)) continue;
     kept.push(line);
   }
-  return crypto.createHash('sha256').update(kept.join('\n').trim()).digest('hex').slice(0, 12);
+  return kept.join('\n').trim();
+}
+
+function computeSpecFingerprint(text) {
+  return crypto.createHash('sha256').update(specText(text)).digest('hex').slice(0, 12);
 }
 
 function approvalDrift(text) {
@@ -535,12 +569,104 @@ function extractCriterionText(text, itemId) {
   return match ? `${itemId}: ${match[1].trim()}` : null;
 }
 
+// ---------------------------------------------------------------------------
+// Item context (FEAT-0043): what an agent needs for one item, copied from the spec,
+// instead of the whole contract plus protocol/loop.md.
+// ---------------------------------------------------------------------------
+
+const CRITERION_SECTIONS = { AF: 'alternativeFlows', BR: 'businessRules', AC: 'acceptanceCriteria' };
+
+// The criterion with its continuation lines, exactly as written; null when it is not a list item.
+function criterionBlock(text, id) {
+  const section = CRITERION_SECTIONS[id.split('-')[0]];
+  if (!section) return null;
+  const lines = extractSection(text, section).split('\n');
+  const starts = new RegExp(`^[ \\t]*(?:[-*]|\\d+\\.)[ \\t]+(?:\\[[ xX]\\][ \\t]*)?[*\`]*${escapeRegExp(id)}(?!\\d)`);
+  const first = lines.findIndex(line => starts.test(line));
+  if (first === -1) return null;
+  const indent = lines[first].search(/\S/);
+  let end = first + 1;
+  while (end < lines.length && (lines[end].trim() === '' || lines[end].search(/\S/) > indent)) end += 1;
+  return lines.slice(first, end).join('\n').trimEnd();
+}
+
+function buildItemContext(text, contractId, fileName, item, layer) {
+  const title = (text.match(/^#[ \t]*CONTRACT:[ \t]*(\S.*)$/m) || [])[1] || contractId;
+  const parts = [`# ${contractId} · ${item} (${layer})\nContrato: ${title}`];
+  const add = (heading, body) => {
+    if (body && body.replace(/<!--[\s\S]*?-->/g, '').trim()) parts.push(`## ${heading}\n${body.trim()}`);
+  };
+  const criterion = item === 'Main Flow' ? null : criterionBlock(text, item);
+
+  if (criterion) {
+    add('Intent', extractSection(text, 'intent'));
+    add('Criterio', criterion);
+    const cited = [...new Set(criterion.match(/\b(?:AF|AC)-\d+\b/g) || [])].filter(id => id !== item);
+    add('Criterios citados', cited.map(id => criterionBlock(text, id)).filter(Boolean).join('\n'));
+    add('Business Rules', extractSection(text, 'businessRules'));
+    add('Entities Affected', extractSection(text, 'entities'));
+    add('Inferred Assumptions', extractSection(text, 'inferredAssumptions').replace(/^[ \t]*- \[[xX]\][ \t]*Ninguno\.?[ \t]*$/gm, ''));
+  } else {
+    if (item !== 'Main Flow') parts.push(`Aviso: ${item} no está en la spec como ítem de lista; va la spec completa.`);
+    parts.push(`## Spec completa\n\n${specText(text)}`);
+  }
+
+  parts.push(`## Cómo trabajar
+- Hacé solo lo que pide este ítem y respetá todas las Business Rules.
+- El título del test nombra ${contractId} y ${item}; no modifiques el contrato ni el Completion Map.
+- Si falta una decisión no la inventes: informá \`BLOCKED: qué falta\` y el orquestador escala con \`sdd loop ${contractId} --blocked "motivo"\`.
+- Contrato completo, si lo necesitás: contracts/${fileName}`);
+  return parts.join('\n\n');
+}
+
+// ---------------------------------------------------------------------------
+// Approval sheet (FEAT-0044): what a person needs to decide on a contract.
+// ---------------------------------------------------------------------------
+
+function specSummary(text, contractId, fileName) {
+  const oneLine = value => String(value || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim();
+  const story = extractSection(text, 'userStory');
+  const storyLine = names => oneLine((story.match(new RegExp(`^[ \\t]*[-*]?[ \\t]*(?:${names})\\b[ \\t]*:?[ \\t]*(\\S.*)$`, 'im')) || [])[1]);
+  const criteria = prefix => collectSectionIds(text, CRITERION_SECTIONS[prefix], prefix).flatMap(id => {
+    const block = criterionBlock(text, id);
+    if (!block && extractCriterionText(text, id) === null) return []; // only cited, not declared here
+    return [{ id, text: oneLine((block || extractCriterionText(text, id)).replace(new RegExp(`^[^\\n]*?${id}[*\`]*[ \\t]*:?[ \\t]*[*]*`), '')) }];
+  });
+  const assumptions = extractSection(text, 'inferredAssumptions').split(/\n(?=[ \t]*- \[[ xX]\])/).filter(entry => /^\s*- \[[ xX]\]/.test(entry));
+  const isOpen = entry => /^\s*- \[ \]/.test(entry);
+  const map = parseCompletionMap(text);
+  const inferred = buildCompletionMap(text, contractId);
+
+  return {
+    contract_id: contractId,
+    title: oneLine((text.match(/^#[ \t]*CONTRACT:[ \t]*(\S.*)$/m) || [])[1]),
+    gate_mode: readHeaderField(text, 'Gate-Mode'),
+    file: `contracts/${fileName}`,
+    intent: oneLine(extractSection(text, 'intent')),
+    goal: storyLine('Quiero|I want'),
+    benefit: storyLine('Para|So that'),
+    acceptance_criteria: criteria('AC'),
+    business_rules: criteria('BR'),
+    alternative_flows: criteria('AF'),
+    open_assumptions: assumptions.filter(isOpen).map(entry => oneLine(entry.replace(/^\s*- \[ \]/, ''))),
+    resolved_assumptions: assumptions.filter(entry => !isOpen(entry) && !/\]\s*Ninguno/i.test(entry)).length,
+    items_to_verify: map && map.rows.length > 0 ? map.rows.length : inferred ? inferred.split('\n').length - 1 : 0
+  };
+}
+
+function confirmAssumptions(text) {
+  const section = extractSection(text, 'inferredAssumptions');
+  if (!section) return text;
+  return text.replace(section, () => section.replace(/^([ \t]*- )\[ \][ \t]*/gm, '$1[x] CONFIRMED '));
+}
+
 // Builds the Completion Map from the inference table in protocol/contract.md.
 function buildCompletionMap(text, contractId) {
   const lines = ['# [item-id]|[layer]|[test-id]|[agente]|[status]'];
 
+  const mini = isMini(text);
   const flowSteps = countNumberedSteps(extractSection(text, 'flow'));
-  if (flowSteps > 0) {
+  if (flowSteps > 0 || mini) {
     const testIdByLayer = {
       functional: `functional-tests:${contractId}-main`,
       static: `static-analysis:${contractId}-main`,
@@ -548,6 +674,7 @@ function buildCompletionMap(text, contractId) {
       arch: `arch-guard:${contractId}-main`
     };
     for (const layer of LAYERS) {
+      if (mini && layer === 'functional') continue; // its criteria already cover that layer
       lines.push(`# Main Flow | ${layer} | ${testIdByLayer[layer]} | ${layer === 'functional' ? 'tester' : 'verifier'} | ❌`);
     }
   }
@@ -620,7 +747,9 @@ function computeCriteriaHashes(text) {
   const hashes = {};
 
   const flow = extractSection(text, 'flow');
-  if (countNumberedSteps(flow) > 0) hashes['Main Flow'] = hashCriterion(flow);
+  // A mini has no flow, but its static, security and arch rows must survive reconciliation.
+  if (isMini(text)) hashes['Main Flow'] = hashCriterion('mini');
+  else if (countNumberedSteps(flow) > 0) hashes['Main Flow'] = hashCriterion(flow);
 
   const sections = [
     ['alternativeFlows', 'AF'],
@@ -712,11 +841,13 @@ function reconcileContract(contractId) {
   const changes = [];
   const updatedRows = [];
   const present = new Set();
+  const mini = isMini(text);
+  const isFlowTest = row => row.name === 'Main Flow' && row.layer === 'functional';
 
   for (const row of map.rows) {
     present.add(row.name);
 
-    if (!(row.name in current)) {
+    if (!(row.name in current) || (mini && isFlowTest(row))) {
       changes.push({ item: row.name, layer: row.layer, change: 'removed' });
       continue;
     }
@@ -735,6 +866,10 @@ function reconcileContract(contractId) {
   }
 
   const additions = [];
+  // A mini turned into a normal contract gains the functional row of its flow.
+  if (!mini && 'Main Flow' in current && present.has('Main Flow') && !map.rows.some(isFlowTest)) {
+    additions.push({ item: 'Main Flow', change: 'added', rows: buildRowsForCriterion('Main Flow', contractId).filter(line => /\|\s*functional\s*\|/.test(line)) });
+  }
   for (const name of Object.keys(current)) {
     if (present.has(name)) continue;
     additions.push({ item: name, change: 'added' });
@@ -862,18 +997,33 @@ function hasOpenItem(section) {
 // Structural checklist per contract type (BR-002).
 // The flow section is resolved through aliases, so `## Pasos`, `## Main Flow` and
 // `## Reproduction Steps` are all valid for the same rule.
+const OPEN_ASSUMPTIONS_ISSUE = 'Inferred Assumptions has open items (- [ ]).';
+
 function validateGateStructure(text, contractId, fileName) {
   const type = inferContractType(contractId, text, fileName);
   const isFix = type === 'fix';
   const issues = [];
+  const mini = isMini(text);
+
+  if (mini) {
+    const count = (section, prefix) => collectSectionIds(text, section, prefix).length;
+    const over = [];
+    if (count('acceptanceCriteria', 'AC') > MINI_MAX_CRITERIA) over.push(`${count('acceptanceCriteria', 'AC')} AC (max ${MINI_MAX_CRITERIA})`);
+    if (count('businessRules', 'BR') > 0) over.push('Business Rules');
+    if (count('alternativeFlows', 'AF') > 0) over.push('Alternative Flows');
+    if (over.length > 0) {
+      issues.push(`MINI_EXCEEDED: ${over.join(', ')} — a mini contract only has 1 to ${MINI_MAX_CRITERIA} AC. Change "# Gate-Mode: MINI" to EXPRESS and complete the User Story and the ${isFix ? 'Reproduction Steps' : 'Main Flow, Alternative Flows and Business Rules'}.`);
+    }
+    if (!extractSection(text, 'intent').replace(/<!--[\s\S]*?-->/g, '').trim()) issues.push('Intent must say what problem the change solves.');
+  }
 
   const steps = countNumberedSteps(extractSection(text, 'flow'));
-  if (steps < 3) issues.push(`Flow section must have at least 3 numbered steps (found ${steps}).`);
+  if (!mini && steps < 3) issues.push(`Flow section must have at least 3 numbered steps (found ${steps}).`);
 
-  if (!isFix && collectSectionIds(text, 'alternativeFlows', 'AF').length < 1) {
+  if (!mini && !isFix && collectSectionIds(text, 'alternativeFlows', 'AF').length < 1) {
     issues.push('Alternative Flows must declare at least 1 AF-XX or state "ninguno".');
   }
-  if (!isFix && collectSectionIds(text, 'businessRules', 'BR').length < 1) {
+  if (!mini && !isFix && collectSectionIds(text, 'businessRules', 'BR').length < 1) {
     issues.push('Business Rules must declare at least 1 BR-XXX.');
   }
   if (collectSectionIds(text, 'acceptanceCriteria', 'AC').length < 1) {
@@ -887,7 +1037,7 @@ function validateGateStructure(text, contractId, fileName) {
 
   const assumptions = extractSection(text, 'inferredAssumptions');
   if (hasOpenItem(assumptions)) {
-    issues.push('Inferred Assumptions has open items (- [ ]).');
+    issues.push(OPEN_ASSUMPTIONS_ISSUE);
   }
 
   // Atomicity checks apply while the contract is still in Gate, so already
@@ -903,7 +1053,7 @@ function validateGateStructure(text, contractId, fileName) {
 
     const story = extractSection(text, 'userStory');
     if (!story) {
-      if (!hasWaiver(ambiguity, 'STORY-OK')) {
+      if (!mini && !hasWaiver(ambiguity, 'STORY-OK')) {
         issues.push('STORY_MISSING: a User Story (Como / Quiero / Para) is required before approval.');
       }
     } else if (!isFix && !hasWaiver(ambiguity, 'STORY-OK')) {
@@ -913,7 +1063,7 @@ function validateGateStructure(text, contractId, fileName) {
       }
     }
 
-    if (!hasWaiver(ambiguity, 'BUDGET-OK')) {
+    if (!mini && !hasWaiver(ambiguity, 'BUDGET-OK')) {
       const brCount = collectSectionIds(text, 'businessRules', 'BR').length;
       const acCount = collectSectionIds(text, 'acceptanceCriteria', 'AC').length;
       const afCount = collectSectionIds(text, 'alternativeFlows', 'AF').length;
@@ -1230,7 +1380,7 @@ const TOOLS = [
         title: { type: 'string', description: 'Title or short summary of the work item' },
         type: { type: 'string', enum: ['FEAT', 'FIX'], description: 'Contract type' },
         area: { type: 'string', description: 'Optional area with its own numbering, e.g. UI -> FIX-UI-001' },
-        gate_mode: { type: 'string', enum: ['EXPRESS', 'STRICT'], description: 'Gate governance profile' },
+        gate_mode: { type: 'string', enum: ['EXPRESS', 'STRICT', 'MINI'], description: 'Gate governance profile. MINI: only an intent and 1 to 4 acceptance criteria, for small changes' },
         intent: { type: 'string', description: 'Problem statement and expected outcome' }
       },
       required: ['title', 'type']
@@ -1263,7 +1413,7 @@ const TOOLS = [
         result: {
           type: 'string',
           enum: ['PASS', 'FAIL', 'BLOCKED', 'NOT_WRITABLE'],
-          description: 'Outcome the agent obtained for this item. When omitted, the item is claimed (⏳) and its context returned.'
+          description: 'Outcome the agent obtained for this item. When omitted, the item is claimed (⏳) and `context` returns all an agent needs for it: pass that on instead of the full contract.'
         },
         evidence: { type: 'string', description: 'Test/runner output backing the reported result (required and non-empty for PASS)' },
         verify: {
@@ -1327,6 +1477,16 @@ function contractBody(type, args) {
 ## Completion Map
 # (generado por el Loop al transicionar a Mode: LOOP)
 `;
+
+  if (args.gate_mode === 'MINI') {
+    return `## Intent
+${intent}
+
+## Acceptance Criteria
+- AC-001: GIVEN [context] WHEN [action] THEN [expected result]
+
+${closing}`;
+  }
 
   if (type === 'FIX') {
     return `## Intent
@@ -1473,7 +1633,8 @@ function recordResult({ contractId, filepath, row, itemStatus, evidence, origin,
   // step. If it cannot be written, the step is refused and the contract change
   // is rolled back instead of leaving the two records out of sync.
   try {
-    recordStepOutcome(row.layer, itemStatus, statusChanged && isContractFullyComplete(readContractText(filepath)), origin);
+    recordStepOutcome(row.layer, itemStatus, statusChanged && isContractFullyComplete(readContractText(filepath)), origin,
+      origin === 'verified' ? firstPassOutcome(contractId, row, itemStatus) : null);
   } catch (e) {
     if (statusChanged) writeContractText(filepath, text);
     return { error: `Cannot update .sdd/metrics.json: ${e.message}` };
@@ -1882,6 +2043,7 @@ ${contractBody(type, args)}`;
           previous_status: currentStatus,
           new_status: '⏳',
           criterion: extractCriterionText(text, itemIdFound),
+          context: buildItemContext(text, args.contract_id, path.basename(filepath), itemIdFound, layer),
           audit_log_path: claimLogPath,
           next_action: 'Execute the criterion, then report back via sdd_step_loop with result (PASS/FAIL/BLOCKED/NOT_WRITABLE) and evidence.'
         };
@@ -2183,6 +2345,9 @@ module.exports = {
   looksLikeContract,
   parseCompletionMap,
   extractSection,
+  specSummary,
+  confirmAssumptions,
+  OPEN_ASSUMPTIONS_ISSUE,
   rowOrigins,
   readRunEvents
 };

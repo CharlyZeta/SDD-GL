@@ -26,6 +26,7 @@ Gate mínimo: User Story, Reproduction Steps y un AC-001 que defina el comportam
 1. **Crear el contrato** con el núcleo, que asigna el ID y la plantilla vigente:
    `sdd new "descripción del bug" --type FIX` (o la herramienta MCP `sdd_create_contract`).
    Si el proyecto numera por área, agregar `--area UI` → `FIX-UI-001`.
+   Si es un cambio chico, sin reglas de negocio y con 4 criterios o menos, ofrecer `--mini`: solo intención y criterios.
    Si no están disponibles → informar `npm install -g sdd-gl` y detenerse. No escribir el
    contrato a mano: la estructura que exige el Gate vive en el núcleo.
 2. **Completar** solo lo que surge de la descripción recibida. Registrar cada inferencia como
@@ -45,7 +46,7 @@ Gate mínimo: User Story, Reproduction Steps y un AC-001 que defina el comportam
          (debe fallar hoy y pasar después del fix)
 
 🔎 Validá con: sdd validate FIX-0001
-⏸️  Cuando estés listo: sdd approve FIX-0001 --yes
+⏸️  Para decidir: sdd approve FIX-0001 · para aprobar: sdd approve FIX-0001 --yes
 ```
 
 La aprobación es una decisión humana: el agente ejecuta `sdd approve` solo con un sí

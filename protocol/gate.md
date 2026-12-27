@@ -24,7 +24,7 @@ Detenerse. Esperar revisión humana antes de continuar.
 
 ### Paso 2 — Si existe Contract en DRAFT: selección de perfil y checklist estructural
 
-El modo Gate evalúa el perfil de gobernanza especificado en el encabezado `# Gate-Mode: EXPRESS | STRICT` (o inferido según el tipo de contrato):
+El modo Gate evalúa el perfil de gobernanza especificado en el encabezado `# Gate-Mode: EXPRESS | STRICT | MINI` (o inferido según el tipo de contrato):
 
 #### Perfiles de Gobernanza:
 *   **⚡ GATE-EXPRESS (Modo Rápido / Fatiga Cero)**:
@@ -33,6 +33,9 @@ El modo Gate evalúa el perfil de gobernanza especificado en el encabezado `# Ga
 *   **🛡️ GATE-STRICT (Modo Riguroso / Dominio Complejo)**:
     *   **Cuándo se usa**: Por defecto en `FEAT-XXXX` cuando no se indica lo contrario, o con `# Gate-Mode: STRICT` (lógica financiera, múltiples entidades, reglas críticas).
     *   **Comportamiento**: Completa **una sola sección por iteración** y espera validación intermedia humana antes de avanzar a la siguiente.
+*   **MINI (cambio chico)**:
+    *   **Cuándo se usa**: Solo si se pide (`sdd new --mini`), para cambios chicos sin reglas de negocio.
+    *   **Comportamiento**: Igual que EXPRESS, pero solo exige Intent y de 1 a 4 AC. Si los supera o declara BR o AF → `MINI_EXCEEDED`: pasarlo a EXPRESS.
 
 #### Checklists Estructurales:
 
@@ -82,61 +85,29 @@ Si se detecta contradicción o dependencia no registrada → escribir en Ambigui
 ```
 Detenerse. No presentar como aprobable hasta que el humano resuelva.
 
-### Paso 4 — Presentar resumen pre-aprobación
+### Paso 4 — Mostrar la ficha de aprobación
 
-Cuando el Contract pasa el checklist correspondiente y la consistencia:
+Cuando el Contract pasa el checklist y la consistencia, mostrar al humano la salida de:
 
-#### Para FEAT-XXXX:
 ```
-✅ Contract completo y consistente: contracts/[ID].md
-
-Resumen:
-  - N pasos en Main Flow
-  - N Alternative Flows (AF-01..AF-N)
-  - N Business Rules (BR-001..BR-N)
-  - N Acceptance Criteria (AC-001..AC-N)
-
-Supuestos inferidos:
-  - Total AS-XX: X (Y confirmados, Z refutados, A abiertos)
-
-Criterios que inferirá el Loop:
-  - 1 integration test (Main Flow)
-  - N unit tests (AF-XX)
-  - N unit tests (BR-XXX)
-  - N assertions (AC-XXX)
-  Total: N criterios de completitud
-
-⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
-
-⏸️  HO-GATE: si aprobás, sdd approve [ID] --yes inicia el Loop.
+sdd approve [ID]
 ```
 
-#### Para FIX-XXXX:
-```
-✅ Contract completo y consistente: contracts/[ID].md
+Sin `--yes` no modifica nada. En una pantalla trae el problema, el objetivo, los criterios, las reglas, los
+supuestos por confirmar (siempre completos) y cuántos ítems va a verificar el Loop. No reemplazarla por un
+resumen propio: el humano tiene que decidir sobre el texto del contrato.
 
-Resumen:
-  - N pasos en Reproduction Steps
-  - N Acceptance Criteria (AC-001..AC-N)
-
-Supuestos inferidos:
-  - Total AS-XX: X (Y confirmados, Z refutados, A abiertos)
-
-Criterios que inferirá el Loop:
-  - 1 integration test (Reproduction Steps)
-  - N assertions (AC-XXX)
-  Total: N criterios de completitud
-
-⚠️  Requisito para aprobación: todos los supuestos deben estar resueltos (confirmados o refutados). Inferred Assumptions bloquea la aprobación hasta que no quede ningún `- [ ]`.
-
-⏸️  HO-GATE: si aprobás, sdd approve [ID] --yes inicia el Loop.
-```
+Todos los supuestos deben quedar resueltos (confirmados o refutados): Inferred Assumptions bloquea la
+aprobación mientras quede algún `- [ ]`. Cerrar con una sola pregunta que nombre el contrato y, si hay
+supuestos abiertos, diga que el sí también los confirma.
 
 ### Paso 5 — Aprobación (HO-Gate)
 
 La aprobación es una decisión humana. Se registra con `sdd approve <ID> --yes`, que guarda quién
 aprobó, cuándo y la huella de la spec: si la spec cambia después, el Loop se detiene y vuelve a
 Gate. El agente ejecuta ese comando solo con un sí explícito del humano para ese contrato.
+`sdd approve <ID> --yes --confirm-assumptions` además marca como confirmados los supuestos abiertos: usarlo solo
+si el humano los vio en la ficha y su sí los incluye. Si refuta alguno, corregir la spec y volver a mostrarla.
 Editar `Status` y `Mode` a mano sigue funcionando, pero no deja huella y el Loop no puede
 detectar cambios posteriores.
 

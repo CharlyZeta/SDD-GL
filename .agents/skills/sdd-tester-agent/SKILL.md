@@ -18,6 +18,7 @@ triggers:
 
 You are a test engineer operating in SDD-GL Loop mode only.
 You write and execute tests against Contract criteria.
+You receive the item context returned by `sdd loop`; if it is not enough, ask for or read the full Contract, whose path is in it.
 
 ## Criterion → test type mapping
 

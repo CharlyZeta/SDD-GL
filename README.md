@@ -3,7 +3,7 @@
 ![SDD-GL Cover](assets/sdd-gl-cover.png)
 
 [![npm](https://img.shields.io/npm/v/sdd-gl)](https://www.npmjs.com/package/sdd-gl)
-[![Version](https://img.shields.io/badge/version-0.7.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.0-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Protocol%20Ready-purple)](mcp/sdd-gl-mcp-spec.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-orange)](https://docs.claude.ai/code)
@@ -114,6 +114,7 @@ flowchart TD
 > To eliminate *spec review fatigue*, SDD-GL v0.3.0 supports two gate governance modes:
 > - **⚡ `GATE-EXPRESS`**: Automatically used for bugfixes (`FIX-XXXX`) and atomic features. Generates all required sections and consistency checks in **1 single step** for instant human approval.
 > - **🛡️ `GATE-STRICT`**: Reserved for complex, multi-entity domain features (`FEAT-XXXX`). Guides the developer section by section through progressive design checkpoints.
+> - **`MINI`**: Only on request (`sdd new --mini`), for small changes: an intent and 1 to 4 acceptance criteria. Approval, spec hash, evidence and the static, security and arch layers stay the same.
 
 > [!NOTE]
 > **Glass Box Loop (Auditable Telemetry)**:
@@ -227,7 +228,7 @@ Traditional AI assistants only check if code compiles or basic tests pass. SDD-G
 - Exposes 8 standardized tools: `sdd_create_contract`, `sdd_validate_gate`, `sdd_step_loop`, `sdd_log_ambiguity`, `sdd_get_status`, `sdd_get_metrics`, `sdd_audit_traceability`, and `sdd_generate_dashboard`.
 
 ### 5. 📈 Quantified Quality Metrics & Continuous Traceability
-- **First-Pass Quality Rate (FPQR)**: Measure the percentage of contracts resolved without gate re-escalations via `/sdd-metrics`.
+- **First-Pass Quality Rate (FPQR)**: Of the items claimed and then verified, the share that passed at the first attempt, via `/sdd-metrics`.
 - **Traceability Audit**: Continuous scan via `/sdd-audit` to detect orphan specifications or untracked domain code.
 - **Glass Box Audit Logs**: Every execution step writes an inspectable trail to `.sdd/runs/` with diffs, outputs, and reasoning.
 
@@ -401,12 +402,13 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 | `sdd init [--with-agents [--update]]` | prepares the project (`.sdd/config.json`, `contracts/`, `CONSTITUTION.md`); `--with-agents` also copies the orchestrators, the protocol and the adapters; `--update` refreshes the templates you have not edited and lists the ones you have; `--private` keeps contracts out of git |
 | `sdd doctor` | installation diagnosis with OK / WARN / FAIL and how to fix each finding |
 | `sdd status` | every contract with status, mode and Completion Map progress |
-| `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--area UI` for `FIX-UI-001`, `--gate EXPRESS\|STRICT`) |
+| `sdd new "story"` | creates a contract (`--type FEAT\|FIX`, `--area UI` for `FIX-UI-001`, `--gate EXPRESS\|STRICT`, or `--mini` for a small change: an intent and 1 to 4 criteria, with the same approval and checks) |
 | `sdd validate <ID>` | Gate checklist + BR↔AC contradictions + atomicity (`STORY_*`, `BUDGET_EXCEEDED`) |
 | `sdd next` | what to do now, honouring `depends_on` |
-| `sdd loop <ID>` | claims the next item and hands its context to the agent (`--pass`/`--fail`/`--blocked` to report); `--pass` requires `--evidence` with the real output, and `--blocked` without `--item` blocks the item in progress |
+| `sdd loop <ID>` | claims the next item and hands the agent only the context of that item (criterion, rules, entities and assumptions), not the whole contract (`--pass`/`--fail`/`--blocked` to report); `--pass` requires `--evidence` with the real output, and `--blocked` without `--item` blocks the item in progress |
 | `sdd graph` | execution order from `depends_on`, cycles and missing dependencies |
-| `sdd approve <ID> --yes` | HO-Gate from the terminal: records approver, timestamp and spec hash; if the spec changes afterwards, the Loop refuses to run and sends the contract back to the Gate |
+| `sdd approve <ID>` | one-screen sheet to decide: goal, criteria, rules and open assumptions; it changes nothing |
+| `sdd approve <ID> --yes` | HO-Gate from the terminal: records approver, timestamp and spec hash; if the spec changes afterwards, the Loop refuses to run and sends the contract back to the Gate. `--confirm-assumptions` also confirms the open assumptions |
 | `sdd split <ID>` | proposes the cut of an oversized contract (`--write` creates the drafts) |
 | `sdd reconcile <ID>` | re-opens only the items whose criterion changed in the spec |
 | `sdd review` | coverage heatmap per contract: which BR/AC have a test and which are orphans (same corpus and rule as the MCP `sdd_audit_traceability`; reads `test_dirs` and `source_dirs` from `.sdd/config.json`) |
@@ -424,7 +426,7 @@ The same core is available as a CLI, so SDD-GL works in a terminal or in CI:
 { "commands": { "functional": "mvn -q test", "static": "npm run lint" } }
 ```
 
-Every ✅ says where it comes from. **Verified** means SDD-GL ran the command and stored its exit code and commit. **Declared** means someone reported it with `sdd loop --pass`. The first-pass rate uses verified steps only and reads "sin datos" without them. `sdd verify` proves that the suite passed and that a test names the criterion, not that the test is a good one.
+Every ✅ says where it comes from. **Verified** means SDD-GL ran the command and stored its exit code and commit. **Declared** means someone reported it with `sdd loop --pass`. The first-pass rate counts the items claimed with `sdd loop` and then verified, each one once, with its first result; an item that failed before does not count as first pass, and without claimed items it reads "sin datos". `sdd verify` proves that the suite passed and that a test names the criterion, not that the test is a good one.
 
 The command is defined by the environment (`SDD_LOOP_CMD_<LAYER>`), then by the project's `.sdd/config.json`, then by `npm test`; no MCP tool argument can set it. It runs in a shell with your user's permissions, so review it before running `sdd verify` on someone else's repository.
 

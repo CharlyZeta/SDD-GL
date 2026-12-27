@@ -105,7 +105,7 @@ function generateDashboard(customRoot, options = {}) {
       const idMatch = content.match(/# ID:\s*(.+)/);
       const statusMatch = content.match(/# Status:\s*(DRAFT|APPROVED|RESOLVED)/);
       const modeMatch = content.match(/# Mode:\s*(GATE|LOOP)/);
-      const gateModeMatch = content.match(/# Gate-Mode:\s*(EXPRESS|STRICT)/);
+      const gateModeMatch = content.match(/# Gate-Mode:\s*(EXPRESS|STRICT|MINI)/);
       const intentMatch = content.match(/## Intent([\s\S]*?)(?=## Use Case|$)/);
 
       // Extract BRs and ACs
@@ -164,6 +164,7 @@ function generateDashboard(customRoot, options = {}) {
   let metrics = {
     verified_steps: 0,
     declared_steps: 0,
+    first_pass_items: 0,
     first_pass_quality_rate: null,
     average_retries: null,
     ambiguity_escalation_rate: null,
@@ -225,11 +226,12 @@ function generateDashboard(customRoot, options = {}) {
       const ledger = JSON.parse(fs.readFileSync(METRICS_FILE, 'utf8'));
       if (ledger && ledger.schema_version === 1) {
         metricsSource = '.sdd/metrics.json';
-        // FEAT-0041 BR-003: only verified steps say something about quality.
         const counters = ledger.counters || {};
         metrics.verified_steps = Number(counters.verified_steps) || 0;
         metrics.declared_steps = Math.max(0, (Number(counters.steps_total) || 0) - metrics.verified_steps);
-        metrics.first_pass_quality_rate = metrics.verified_steps > 0 ? ledger.first_pass_quality_rate : null;
+        // FIX-0023: the rate counts items claimed and then verified.
+        metrics.first_pass_items = Number(counters.first_pass_items) || 0;
+        metrics.first_pass_quality_rate = metrics.first_pass_items > 0 ? ledger.first_pass_quality_rate : null;
         metrics.average_retries = ledger.average_retries;
         metrics.ambiguity_escalation_rate = ledger.ambiguity_escalation_rate;
         metrics.layer_success_rates = ledger.layer_success_rates || metrics.layer_success_rates;
@@ -261,6 +263,7 @@ function generateDashboard(customRoot, options = {}) {
   const featCount = contracts.filter(c => c.id.startsWith('FEAT')).length;
   const fixCount = contracts.filter(c => c.id.startsWith('FIX')).length;
   const strictCount = contracts.filter(c => c.gateMode === 'STRICT').length;
+  const miniCount = contracts.filter(c => c.gateMode === 'MINI').length;
   const expressCount = contracts.filter(c => c.gateMode === 'EXPRESS').length;
   const share = (part, total) => (total > 0 ? Math.round((part / total) * 100) : 0);
 
@@ -404,7 +407,8 @@ ${CSS}
         <p class="text-xs text-gray-400 mt-2 flex items-center">
           <span class="text-sddEmerald font-medium mr-1">Fuente:</span> ${metricsSource}
         </p>
-        ${metricsHasData ? `<p class="text-xs text-gray-400 mt-1">Solo pasos verificados: ${metrics.verified_steps} · declarados: ${metrics.declared_steps}</p>` : ''}
+        ${metricsHasData ? `<p class="text-xs text-gray-400 mt-1">Ítems reclamados y verificados: ${metrics.first_pass_items}</p>
+        <p class="text-xs text-gray-400 mt-1">Pasos verificados: ${metrics.verified_steps} · declarados: ${metrics.declared_steps}</p>` : ''}
       </div>
 
       <!-- KPI 2 -->
@@ -718,7 +722,7 @@ ${CSS}
             <div>
               <div class="flex justify-between text-xs mb-1">
                 <span class="text-gray-400">Modos de Gobernanza</span>
-                <span class="font-mono text-sddEmerald">${share(strictCount, contracts.length)}% STRICT / ${share(expressCount, contracts.length)}% EXPRESS</span>
+                <span class="font-mono text-sddEmerald">${share(strictCount, contracts.length)}% STRICT / ${share(expressCount, contracts.length)}% EXPRESS${miniCount > 0 ? ` / ${share(miniCount, contracts.length)}% MINI` : ''}</span>
               </div>
               <div class="w-full bg-gray-800 rounded-full h-2 flex overflow-hidden">
                 <div class="bg-sddEmerald h-2" style="width: ${share(strictCount, contracts.length)}%"></div>

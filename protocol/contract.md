@@ -12,7 +12,7 @@ Legible para el humano en modo Gate, parseable por el Loop para inferir criterio
 # ID: [FEAT|FIX]-[ÁREA-]XXXX
 # Status: DRAFT | APPROVED | RESOLVED
 # Mode: GATE | LOOP
-# Gate-Mode: EXPRESS | STRICT
+# Gate-Mode: EXPRESS | STRICT | MINI
 
 ## Intent
 <!-- Qué problema resuelve. Una o dos oraciones. -->
@@ -69,6 +69,18 @@ Si no hay inferencias relevantes: `- [x] Ninguno`
 
 El ID es `FEAT` o `FIX`, un área opcional y un número: `FIX-NNNN`, `FIX-UI-NNN`. El área usa
 letras A-Z y dígitos y empieza con letra. Cada tipo y área lleva su propia numeración.
+
+---
+
+## Contrato mini
+
+Para un cambio chico: `sdd new "título" --mini` crea un contrato con `# Gate-Mode: MINI` que solo lleva
+`## Intent`, `## Acceptance Criteria` (de 1 a 4 AC), supuestos y Ambiguity Log. No declara User Story, pasos,
+BR ni AF; si los necesita o pasa de 4 AC, el Gate responde `MINI_EXCEEDED` y hay que pasarlo a `EXPRESS`.
+Exige la misma aprobación humana, huella y evidencia. Su mapa tiene un ítem por AC, más Main Flow en las
+capas `static`, `security` y `arch`.
+
+No usarlo si el cambio toca dinero, permisos, datos personales o una regla de negocio.
 
 ---
 

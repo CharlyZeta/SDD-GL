@@ -14,6 +14,7 @@ Crea el Contract en DRAFT, entra en modo Gate y espera revisión humana.
 1. **Crear el contrato** con el núcleo, que asigna el ID y la plantilla vigente:
    `sdd new "descripción" --type FEAT` (o la herramienta MCP `sdd_create_contract`).
    Si el proyecto numera por área, agregar `--area UI` → `FEAT-UI-001`.
+   Si es un cambio chico, sin reglas de negocio y con 4 criterios o menos, ofrecer `--mini`: solo intención y criterios.
    Si no están disponibles → informar `npm install -g sdd-gl` y detenerse. No escribir el
    contrato a mano: la estructura que exige el Gate vive en el núcleo.
 2. **Completar** solo lo que se infiere de la descripción: `Intent`, `User Story` (un solo
@@ -35,7 +36,7 @@ Crea el Contract en DRAFT, entra en modo Gate y espera revisión humana.
    - [ ] Inferred Assumptions (confirmar o refutar cada AS-XX)
 
 🔎 Validá con: sdd validate FEAT-0001
-⏸️  Cuando estés listo: sdd approve FEAT-0001 --yes
+⏸️  Para decidir: sdd approve FEAT-0001 · para aprobar: sdd approve FEAT-0001 --yes
 ```
 
 La aprobación es una decisión humana: el agente ejecuta `sdd approve` solo con un sí

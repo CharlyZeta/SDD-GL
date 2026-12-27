@@ -34,7 +34,8 @@ If Status is DRAFT or Mode is GATE → do not activate. Tell the user to use the
 3. Initialize the Glass Box audit run file at `.sdd/runs/[ID]-[timestamp].md`
 4. For each ❌ or ⏳ item in order:
    a. Write ⏳ to the Contract line → persist to disk immediately
-   b. Delegate to the appropriate subagent (see delegation table below)
+   b. Delegate to the appropriate subagent (see delegation table below) with the item context returned by `sdd loop [ID]`.
+      The full Contract goes only to sdd-reviewer-agent on the third failure, or when the subagent asks for it
    c. Append entry to the Glass Box audit file with: `files_read`, `diff_generated`, `test_command`, `runner_output`, and `decision_rationale`
    d. If the subagent returns `BLOCKED` (Coder) or `NOT_WRITABLE` (Tester) → write to Ambiguity Log → write ❌ → change Mode: GATE, Status: DRAFT → persist → STOP
    e. If PASS → write ✅ → persist. Prefer `sdd verify [ID]`: it runs each layer command once and closes

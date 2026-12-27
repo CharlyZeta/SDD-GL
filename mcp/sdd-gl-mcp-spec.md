@@ -52,7 +52,7 @@ Crea un nuevo archivo de contrato en `contracts/` con el ID correlativo siguient
   - `title` (string, required): Título o descripción corta del work item.
   - `type` (string, enum: `["FEAT", "FIX"]`, required): Tipo de contrato.
   - `area` (string, optional): Área con numeración propia; `UI` crea `FIX-UI-001`.
-  - `gate_mode` (string, enum: `["EXPRESS", "STRICT"]`, optional): Nivel de gobernanza (por defecto `EXPRESS` para FIX y `STRICT` para FEAT).
+  - `gate_mode` (string, enum: `["EXPRESS", "STRICT", "MINI"]`, optional): Nivel de gobernanza (por defecto `EXPRESS` para FIX y `STRICT` para FEAT; `MINI` solo si se pide).
   - `intent` (string, optional): Descripción del problema y objetivo.
 - **Returns**: `success`, `contract_id`, `path`, `gate_mode`.
 
